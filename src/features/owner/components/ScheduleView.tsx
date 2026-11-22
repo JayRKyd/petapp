@@ -13,7 +13,7 @@ import { VisitSheet } from './VisitSheet';
 const BLOCK: Record<Visit['status'], string> = {
   new: 'border-amber-500 bg-amber-100 text-amber-950 dark:bg-amber-950/60 dark:text-amber-100',
   confirmed: 'border-primary bg-primary/15 text-foreground',
-  arrived: 'border-sky-500 bg-sky-100 text-sky-950 dark:bg-sky-950/60 dark:text-sky-100',
+  arrived: 'border-primary bg-primary text-primary-foreground',
   done: 'border-border bg-muted text-muted-foreground',
   no_show: 'border-red-400 bg-red-50 text-red-900 line-through dark:bg-red-950/40 dark:text-red-200',
   cancelled: 'hidden',

@@ -254,6 +254,9 @@ function BusinessBlock({ business: initial }: { business: BusinessSettings }) {
           <Field label="Town"><Input id="biz-town" className="h-10" value={v.town} onChange={(e) => setV({ ...v, town: e.target.value })} maxLength={60} /></Field>
           <Field label="Phone"><Input id="biz-phone" type="tel" className="h-10" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} maxLength={30} /></Field>
         </div>
+        <Field label="Tagline" hint="under the name on the booking page">
+          <Input id="biz-tagline" className="h-10" value={v.tagline} onChange={(e) => setV({ ...v, tagline: e.target.value })} maxLength={80} />
+        </Field>
         <Field label="Payment line" hint="how clients pay">
           <Input id="biz-payment" className="h-10" value={v.payment} onChange={(e) => setV({ ...v, payment: e.target.value })} maxLength={120} />
         </Field>

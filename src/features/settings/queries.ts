@@ -6,7 +6,7 @@ import type { BookingSettings, BusinessSettings, DayOverride, ServiceSetting, Se
 
 /** Used when a row is missing, so the app still runs on an empty settings table. */
 const DEFAULTS: Settings = {
-  business: { name: 'Paws & Suds Grooming', town: 'Freeport', phone: '', payment: 'Pay at pickup, cash or card' },
+  business: { name: 'Bath & Boujie Pawlour', town: 'Freeport', phone: '', tagline: 'Only the finest for the furriest', payment: 'Pay at pickup, cash or card' },
   hours: { '0': null, '1': { opens: 540, closes: 1020 }, '2': { opens: 540, closes: 1020 }, '3': { opens: 540, closes: 1020 }, '4': { opens: 540, closes: 1020 }, '5': { opens: 540, closes: 1020 }, '6': { opens: 540, closes: 1020 } },
   booking: { aheadDays: 7, slotStepMinutes: 30, capacity: 1, autoConfirm: true },
   services: [],

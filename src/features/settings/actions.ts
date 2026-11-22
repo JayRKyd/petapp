@@ -15,6 +15,7 @@ const businessSchema = z.object({
   name: z.string().trim().min(2, 'Enter the business name').max(80),
   town: z.string().trim().max(60),
   phone: z.string().trim().max(30),
+  tagline: z.string().trim().max(80),
   payment: z.string().trim().max(120),
 });
 const hoursSchema = z.record(z.enum(['0', '1', '2', '3', '4', '5', '6']), z.object({ opens: minutes, closes: minutes }).nullable());

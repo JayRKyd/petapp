@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState, useTransition } from 'react';
-import { ChevronLeft, ChevronRight, Loader2, PawPrint, Plus, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Loader2, Plus, X } from 'lucide-react';
+import { Wordmark } from '@/components/Wordmark';
 import { cn } from '@/lib/utils';
 import { addDays, formatDay, weekdayShort, dayOfMonth } from '@/lib/dates';
 import type { DayAvailability } from '../slots';
@@ -150,13 +151,8 @@ export function BookingFlow({ availability }: { availability: Availability }) {
   return (
     <>
       <div className="flex min-h-dvh w-full min-w-0 flex-col bg-card md:min-h-[560px] md:rounded-2xl md:border md:shadow-sm">
-        <header className="flex flex-col gap-1 bg-gradient-to-b from-accent to-transparent px-5 pb-3 pt-6 md:hidden">
-          <div className="flex items-center gap-2.5 font-display text-xl font-bold">
-            <span className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground">
-              <PawPrint className="size-4" />
-            </span>
-            {business.name}
-          </div>
+        <header className="flex flex-col gap-1.5 bg-gradient-to-b from-accent to-transparent px-5 pb-3 pt-6 md:hidden">
+          <Wordmark name={business.name} size="sm" />
           <p className="text-sm text-muted-foreground">
             {business.town} · {business.hoursLine}
           </p>

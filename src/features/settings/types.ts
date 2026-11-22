@@ -9,6 +9,8 @@ export interface BusinessSettings {
   name: string;
   town: string;
   phone: string;
+  /** Under the name on the public page, e.g. "Only the finest for the furriest". */
+  tagline: string;
   /** Shown to clients when they book: how and when they pay. */
   payment: string;
 }
