@@ -45,3 +45,17 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
     </div>
   );
 }
+
+const AVATAR = { xs: 'size-5 text-[10px]', sm: 'size-8 text-xs', md: 'size-11 text-sm', lg: 'size-20 text-xl' } as const;
+
+/** The pet's photo, or its initial on a soft green circle until there is one. */
+export function PetAvatar({ name, url, size = 'sm', className }: { name: string; url: string | null; size?: keyof typeof AVATAR; className?: string }) {
+  return url ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt={name} className={cn('inline-block shrink-0 rounded-full object-cover', AVATAR[size], className)} />
+  ) : (
+    <span className={cn('inline-grid shrink-0 place-items-center rounded-full bg-accent font-display font-bold text-accent-foreground [[aria-checked=true]>&]:bg-primary-foreground/25 [[aria-checked=true]>&]:text-primary-foreground', AVATAR[size], className)} aria-hidden>
+      {name.trim().charAt(0).toUpperCase() || '?'}
+    </span>
+  );
+}

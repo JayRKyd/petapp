@@ -3,22 +3,33 @@
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { Loader2, Search } from 'lucide-react';
+import { Loader2, Plus, Search, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDay, weekdayShort, dayOfMonth } from '@/lib/dates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { SIZES, serviceById, type Size } from '@/features/booking/rules';
+import { SIZES, serviceById, sizeLabel, type Size } from '@/features/booking/rules';
 import { formatDuration, formatMinutes, slotsFor } from '@/features/booking/slots';
 import { ownerBook } from '../actions';
 import type { BookingContext } from '../queries';
 import { money } from '../status';
-import { Chip, Field } from './bits';
+import { Chip, Field, PetAvatar } from './bits';
+
+/** One pet in the visit being booked. */
+interface Line {
+  key: number;
+  petId: string | null;
+  newName: string;
+  size: Size;
+  serviceId: string;
+  price: string;
+}
 
 /**
  * The owner books for a walk-in or a phone call: client (existing or new),
- * pet, size, service, any free time from today on. Confirmed straight away.
+ * one or more pets each with a service, any free time from today on.
+ * Confirmed straight away.
  */
 export function BookSheet({
   open,
@@ -36,10 +47,10 @@ export function BookSheet({
 }) {
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-      <SheetContent className="md:w-[560px]">
+      <SheetContent className="md:w-[600px]">
         <SheetHeader>
           <SheetTitle>New appointment</SheetTitle>
-          <SheetDescription>Client, pet, service, time. Booked as soon as you save.</SheetDescription>
+          <SheetDescription>Client, their pets, a service each, a time. Booked as soon as you save.</SheetDescription>
         </SheetHeader>
         {open && <Form key={`${initialDate ?? 'x'}-${initialClientId ?? 'x'}`} context={context} initialDate={initialDate ?? null} initialClientId={initialClientId ?? null} onDone={onClose} />}
       </SheetContent>
@@ -47,21 +58,24 @@ export function BookSheet({
   );
 }
 
+let nextKey = 1;
+
 function Form({ context, initialDate, initialClientId, onDone }: { context: BookingContext; initialDate: string | null; initialClientId: string | null; onDone: () => void }) {
   const router = useRouter();
   const SERVICES = context.services;
   const rules = context.rules;
   const preset = initialClientId ? context.clients.find((c) => c.id === initialClientId) ?? null : null;
+  const firstService = SERVICES[0]?.id ?? '';
   const [q, setQ] = useState(preset?.name ?? '');
   const [clientId, setClientId] = useState<string | null>(preset?.id ?? null);
   const [newPhone, setNewPhone] = useState('');
-  const [petId, setPetId] = useState<string | null>(preset && preset.pets.length === 1 ? preset.pets[0].id : null);
-  const [newPet, setNewPet] = useState('');
-  const [size, setSize] = useState<Size>(preset && preset.pets.length === 1 ? preset.pets[0].size : 'medium');
-  const [serviceId, setServiceId] = useState<string>(SERVICES[0]?.id ?? '');
+  const [lines, setLines] = useState<Line[]>(() => [
+    preset && preset.pets.length === 1
+      ? { key: nextKey++, petId: preset.pets[0].id, newName: '', size: preset.pets[0].size, serviceId: firstService, price: '' }
+      : { key: nextKey++, petId: null, newName: '', size: 'medium', serviceId: firstService, price: '' },
+  ]);
   const [date, setDate] = useState<string>(initialDate ?? context.today);
   const [start, setStart] = useState<number | null>(null);
-  const [price, setPrice] = useState('');
   const [notes, setNotes] = useState('');
   const [pending, startTransition] = useTransition();
 
@@ -72,24 +86,30 @@ function Form({ context, initialDate, initialClientId, onDone }: { context: Book
     [context.clients, needle, client],
   );
   const creatingClient = !client && needle.length >= 2;
-  const pet = client?.pets.find((p) => p.id === petId) ?? null;
-  const service = serviceById(SERVICES, serviceId) ?? SERVICES[0];
-  const minutes = service.minutes[size];
-  const suggested = service.price[size];
-  const total = price !== '' ? Number(price) || 0 : suggested;
+
+  const priced = lines.map((l) => {
+    const service = serviceById(SERVICES, l.serviceId) ?? SERVICES[0];
+    const pet = client?.pets.find((p) => p.id === l.petId) ?? null;
+    const suggested = service ? service.price[l.size] : 0;
+    return { ...l, service, pet, suggested, minutes: service ? service.minutes[l.size] : 0, total: l.price !== '' ? Number(l.price) || 0 : suggested, ready: !!service && (!!pet || l.newName.trim().length > 0) };
+  });
+  const minutes = priced.reduce((s, l) => s + l.minutes, 0);
+  const total = priced.reduce((s, l) => s + l.total, 0);
   const day = context.days.find((d) => d.date === date) ?? null;
-  const slots = day && service ? slotsFor(day, minutes, rules) : [];
+  const slots = day && minutes > 0 ? slotsFor(day, minutes, rules) : [];
   const days = context.days.slice(0, 21);
-  const canSave = (!!client || creatingClient) && (!!pet || newPet.trim().length > 0) && !!day && start !== null;
+  const canSave = (!!client || creatingClient) && priced.every((l) => l.ready) && !!day && start !== null;
+  const update = (key: number, patch: Partial<Line>) => {
+    setLines(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+    if (patch.size !== undefined || patch.serviceId !== undefined) setStart(null);
+  };
 
   function pickClient(id: string) {
     setClientId(id);
     const c = context.clients.find((x) => x.id === id)!;
     setQ(c.name);
-    if (c.pets.length === 1) {
-      setPetId(c.pets[0].id);
-      setSize(c.pets[0].size);
-    }
+    if (c.pets.length === 1 && lines.length === 1) setLines([{ ...lines[0], petId: c.pets[0].id, newName: '', size: c.pets[0].size }]);
+    else setLines(lines.map((l) => ({ ...l, petId: null })));
   }
 
   function save() {
@@ -99,17 +119,13 @@ function Form({ context, initialDate, initialClientId, onDone }: { context: Book
         const result = await ownerBook({
           clientId: client?.id,
           newClient: client ? undefined : { name: q.trim(), phone: newPhone || undefined },
-          petId: pet?.id,
-          newPet: pet ? undefined : { name: newPet.trim() },
-          size,
-          serviceId,
+          pets: priced.map((l) => ({ petId: l.pet?.id, newPet: l.pet ? undefined : { name: l.newName.trim() }, size: l.size, serviceId: l.service!.id, price: l.price !== '' ? Number(l.price) : undefined })),
           date,
           start,
-          price: price !== '' ? Number(price) : undefined,
           notes: notes || undefined,
         });
         if (result.ok) {
-          toast.success(`${pet?.name ?? newPet.trim()} booked for ${formatDay(date)}, ${formatMinutes(start)}.`);
+          toast.success(`${priced.map((l) => l.pet?.name ?? l.newName.trim()).join(', ')} booked for ${formatDay(date)}, ${formatMinutes(start)}.`);
           router.refresh();
           onDone();
         } else toast.error(result.error);
@@ -140,11 +156,11 @@ function Form({ context, initialDate, initialClientId, onDone }: { context: Book
               onChange={(e) => {
                 setQ(e.target.value);
                 setClientId(null);
-                setPetId(null);
+                setLines(lines.map((l) => ({ ...l, petId: null })));
               }}
             />
             {client && (
-              <button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground" onClick={() => { setClientId(null); setPetId(null); setQ(''); }}>
+              <button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground" onClick={() => { setClientId(null); setQ(''); setLines(lines.map((l) => ({ ...l, petId: null }))); }}>
                 Change
               </button>
             )}
@@ -176,47 +192,66 @@ function Form({ context, initialDate, initialClientId, onDone }: { context: Book
         </Field>
 
         {(client || creatingClient) && (
-          <Field label="Pet">
-            {client && client.pets.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {client.pets.map((p) => (
-                  <Chip key={p.id} selected={petId === p.id} onClick={() => { setPetId(p.id); setSize(p.size); setNewPet(''); }}>
-                    {p.name} <span className="text-xs opacity-80">· {SIZES.find((s) => s.value === p.size)?.label}</span>
-                  </Chip>
-                ))}
-                <Chip selected={!petId && newPet.length > 0} onClick={() => setPetId(null)}>
-                  Another pet
-                </Chip>
-              </div>
-            )}
-            {!pet && <Input id="bk-pet" className="h-11" placeholder="Pet's name" value={newPet} onChange={(e) => setNewPet(e.target.value)} />}
+          <Field label={lines.length === 1 ? 'Pet and service' : `Pets and services · ${lines.length}`} hint={minutes ? `${formatDuration(minutes)} in all` : undefined}>
+            <div className="flex flex-col gap-3">
+              {priced.map((l, i) => (
+                <div key={l.key} className="flex flex-col gap-3 rounded-xl border p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Pet {lines.length > 1 ? i + 1 : ''}</span>
+                    {lines.length > 1 && (
+                      <button type="button" className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Remove this pet" onClick={() => { setLines(lines.filter((x) => x.key !== l.key)); setStart(null); }}>
+                        <X className="size-4" />
+                      </button>
+                    )}
+                  </div>
+                  {client && client.pets.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {client.pets.map((p) => (
+                        <Chip key={p.id} selected={l.petId === p.id} onClick={() => update(l.key, { petId: p.id, newName: '', size: p.size })}>
+                          <PetAvatar name={p.name} url={p.photoUrl} size="xs" className="mr-1.5" />
+                          {p.name} <span className="text-xs opacity-80">· {sizeLabel(p.size)}</span>
+                        </Chip>
+                      ))}
+                      <Chip selected={!l.petId && l.newName.length > 0} onClick={() => update(l.key, { petId: null })}>
+                        New pet
+                      </Chip>
+                    </div>
+                  )}
+                  {!l.pet && <Input className="h-11" placeholder="Pet's name" value={l.newName} onChange={(e) => update(l.key, { newName: e.target.value })} aria-label="Pet's name" />}
+                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Size">
+                    {SIZES.map((s) => (
+                      <Chip key={s.value} className="px-3 py-1.5" selected={l.size === s.value} onClick={() => update(l.key, { size: s.value, price: '' })}>
+                        {s.label}
+                      </Chip>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Service">
+                    {SERVICES.map((s) => (
+                      <Chip key={s.id} className="px-3 py-1.5" selected={l.serviceId === s.id} onClick={() => update(l.key, { serviceId: s.id, price: '' })}>
+                        {s.name} <span className="text-xs opacity-80">· {money(s.price[l.size])}</span>
+                      </Chip>
+                    ))}
+                  </div>
+                  <label className="flex items-center gap-2 text-sm">
+                    <span className="text-muted-foreground">{formatDuration(l.minutes)} · $</span>
+                    <Input type="number" inputMode="decimal" min={0} className="h-9 w-24" value={l.price !== '' ? l.price : l.suggested} onChange={(e) => update(l.key, { price: e.target.value })} aria-label="Price" />
+                    {l.price !== '' && Number(l.price) !== l.suggested && <span className="text-xs text-muted-foreground">usual {money(l.suggested)}</span>}
+                  </label>
+                </div>
+              ))}
+              {lines.length < 6 && (
+                <Button type="button" variant="outline" className="h-10 self-start" onClick={() => { setLines([...lines, { key: nextKey++, petId: null, newName: '', size: 'medium', serviceId: firstService, price: '' }]); setStart(null); }}>
+                  <Plus /> Add another pet
+                </Button>
+              )}
+            </div>
           </Field>
         )}
-
-        <Field label="Size">
-          <div className="flex flex-wrap gap-1.5">
-            {SIZES.map((s) => (
-              <Chip key={s.value} selected={size === s.value} onClick={() => { setSize(s.value); setPrice(''); setStart(null); }}>
-                {s.label} <span className="text-xs opacity-80">· {s.hint}</span>
-              </Chip>
-            ))}
-          </div>
-        </Field>
-
-        <Field label="Service" hint={`${formatDuration(minutes)} · ${money(suggested)}`}>
-          <div className="flex flex-wrap gap-1.5">
-            {SERVICES.map((s) => (
-              <Chip key={s.id} selected={serviceId === s.id} onClick={() => { setServiceId(s.id); setPrice(''); setStart(null); }}>
-                {s.name}
-              </Chip>
-            ))}
-          </div>
-        </Field>
 
         <Field label="Day">
           <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
             {days.map((d) => {
-              const n = slotsFor(d, minutes, rules).filter((s) => s.free).length;
+              const n = minutes ? slotsFor(d, minutes, rules).filter((s) => s.free).length : 0;
               const isToday = d.date === context.today;
               return (
                 <button
@@ -236,7 +271,7 @@ function Form({ context, initialDate, initialClientId, onDone }: { context: Book
           </div>
         </Field>
 
-        <Field label={`Time · ${formatDay(date)}`}>
+        <Field label={`Time · ${formatDay(date)}`} hint={minutes ? `needs ${formatDuration(minutes)}` : undefined}>
           <div className="grid grid-cols-4 gap-2">
             {slots.map((s) => (
               <button
@@ -250,18 +285,13 @@ function Form({ context, initialDate, initialClientId, onDone }: { context: Book
                 {formatMinutes(s.start)}
               </button>
             ))}
-            {slots.length === 0 && <p className="col-span-4 text-sm text-muted-foreground">{day?.closed ? 'Closed that day.' : 'Nothing fits that day.'}</p>}
+            {slots.length === 0 && <p className="col-span-4 text-sm text-muted-foreground">{day?.closed ? 'Closed that day.' : minutes ? 'Nothing fits that day.' : 'Pick a service first.'}</p>}
           </div>
         </Field>
 
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Price $" hint={price !== '' && Number(price) !== suggested ? `usual ${money(suggested)}` : undefined}>
-            <Input id="bk-price" type="number" inputMode="decimal" min={0} className="h-11" value={price !== '' ? price : suggested} onChange={(e) => setPrice(e.target.value)} />
-          </Field>
-          <Field label="Notes">
-            <Input id="bk-notes" className="h-11" placeholder="Optional" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
-          </Field>
-        </div>
+        <Field label="Notes">
+          <Input id="bk-notes" className="h-11" placeholder="Optional" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />
+        </Field>
       </div>
 
       <div className="flex flex-col gap-2 border-t px-5 pb-5 pt-3">
@@ -275,7 +305,7 @@ function Form({ context, initialDate, initialClientId, onDone }: { context: Book
         </Button>
         {!canSave && (
           <p className="text-xs text-muted-foreground">
-            {!client && !creatingClient ? 'Pick or type a client' : !pet && !newPet.trim() ? "Pick a pet or type its name" : start === null ? 'Pick a time' : ''} to finish.
+            {!client && !creatingClient ? 'Pick or type a client' : !priced.every((l) => l.ready) ? 'Pick or name every pet' : start === null ? 'Pick a time' : ''} to finish.
           </p>
         )}
       </div>

@@ -5,6 +5,7 @@ import type { DayAvailability, SlotRules } from '@/features/booking/slots';
 import { dayFor, getSettings, listOverrides } from '@/features/settings/queries';
 import type { DayOverride, Settings } from '@/features/settings/types';
 import {
+  petPhotoUrl,
   listAllAppointments,
   listAppointments,
   listClients,
@@ -34,7 +35,13 @@ export interface Visit {
   balance: number;
   payments: { id: string; amount: number; paidOn: ISODate; method: string | null }[];
   client: { id: string; name: string; phone: string | null };
-  pet: { id: string; name: string; breed: string | null; notes: string | null };
+  /** The first pet; `pets` has all of them. */
+  pet: { id: string; name: string; breed: string | null; notes: string | null; photoUrl: string | null };
+  pets: { id: string; petId: string; name: string; service: string; size: Size; minutes: number; price: number; photoUrl: string | null; notes: string | null; done: boolean }[];
+  /** 'Milo', or 'Dice, Bella and Simba'. */
+  petNames: string;
+  /** 'Full groom', or '2 bath & brush, 1 full groom'. */
+  summary: string;
   notes: string | null;
   status: AppointmentStatus;
   source: 'online' | 'owner';
@@ -64,7 +71,7 @@ export interface ClientRow {
   name: string;
   phone: string | null;
   notes: string | null;
-  pets: Pet[];
+  pets: (Pet & { photoUrl: string | null })[];
   visits: number;
   last: ISODate | null;
   next: ISODate | null;
@@ -85,7 +92,7 @@ export interface MoneyData {
 
 export interface BookingContext {
   today: ISODate;
-  clients: (Client & { pets: Pet[] })[];
+  clients: (Client & { pets: (Pet & { photoUrl: string | null })[] })[];
   /** Today onwards, for the owner; further ahead than clients can book. */
   days: DayAvailability[];
   rules: SlotRules;
@@ -94,6 +101,19 @@ export interface BookingContext {
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
+
+function joinNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? 'Pet';
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** 'Full groom' for one; '2 bath & brush, 1 full groom' for several. */
+function summarise(services: string[]): string {
+  if (services.length <= 1) return services[0] ?? '';
+  const counts = new Map<string, number>();
+  for (const s of services) counts.set(s, (counts.get(s) ?? 0) + 1);
+  return [...counts.entries()].map(([s, n]) => `${n} ${s.toLowerCase()}`).join(', ');
+}
 
 async function build(appointments: Appointment[]): Promise<Visit[]> {
   const [clients, pets, payments, settings] = await Promise.all([listClients(), listPets(), listPayments(), getSettings()]);
@@ -105,6 +125,10 @@ async function build(appointments: Appointment[]): Promise<Visit[]> {
     const pays = payments.filter((p) => p.appointmentId === a.id).sort((x, y) => x.paidOn.localeCompare(y.paidOn));
     const paid = round(pays.reduce((s, p) => s + p.amount, 0));
     const balance = Math.max(0, round(a.price - paid));
+    const visitPets = a.pets.map((vp) => {
+      const p = petById.get(vp.petId);
+      return { id: vp.id, petId: vp.petId, name: p?.name ?? 'Pet', service: serviceById(settings.services, vp.serviceId)?.name ?? vp.serviceId, size: vp.size, minutes: vp.minutes, price: vp.price, photoUrl: petPhotoUrl(p?.photoPath ?? null), notes: p?.notes ?? null, done: !!vp.doneAt };
+    });
     return {
       id: a.id,
       code: a.code,
@@ -120,7 +144,10 @@ async function build(appointments: Appointment[]): Promise<Visit[]> {
       balance,
       payments: pays.map((p) => ({ id: p.id, amount: p.amount, paidOn: p.paidOn, method: p.method })),
       client: { id: a.clientId, name: client?.name ?? 'Unknown client', phone: client?.phone ?? null },
-      pet: { id: a.petId, name: pet?.name ?? 'Pet', breed: pet?.breed ?? null, notes: pet?.notes ?? null },
+      pet: { id: a.petId, name: pet?.name ?? 'Pet', breed: pet?.breed ?? null, notes: pet?.notes ?? null, photoUrl: petPhotoUrl(pet?.photoPath ?? null) },
+      pets: visitPets,
+      petNames: joinNames(visitPets.map((p) => p.name)),
+      summary: summarise(visitPets.map((p) => p.service)),
       notes: a.notes,
       status: a.status,
       source: a.source,
@@ -185,7 +212,7 @@ export async function getClients(): Promise<{ today: ISODate; clients: ClientRow
       name: c.name,
       phone: c.phone,
       notes: c.notes,
-      pets: pets.filter((p) => p.clientId === c.id),
+      pets: pets.filter((p) => p.clientId === c.id).map((p) => ({ ...p, photoUrl: petPhotoUrl(p.photoPath) })),
       visits: done.length,
       last: done[0]?.date ?? null,
       next: upcoming.length ? upcoming[upcoming.length - 1].date : null,
@@ -237,7 +264,7 @@ export async function getBookingContext(): Promise<BookingContext> {
   }
   return {
     today,
-    clients: clients.map((c) => ({ ...c, pets: pets.filter((p) => p.clientId === c.id) })).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
+    clients: clients.map((c) => ({ ...c, pets: pets.filter((p) => p.clientId === c.id).map((p) => ({ ...p, photoUrl: petPhotoUrl(p.photoPath) })) })).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
     days,
     rules: { step: settings.booking.slotStepMinutes, capacity: settings.booking.capacity },
     services: settings.services,

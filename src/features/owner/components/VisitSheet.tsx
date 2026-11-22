@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { Loader2, X } from 'lucide-react';
+import { Check, Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDay } from '@/lib/dates';
 import { Button } from '@/components/ui/button';
@@ -11,10 +11,10 @@ import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { formatDuration, formatMinutes } from '@/features/booking/slots';
 import { sizeLabel } from '@/features/booking/rules';
-import { cancelAppointment, deletePayment, recordPayment, setStatus } from '../actions';
+import { cancelAppointment, deletePayment, recordPayment, setPetDone, setStatus } from '../actions';
 import type { Visit } from '../queries';
 import { money } from '../status';
-import { Chip, OwesPill, StatusPill } from './bits';
+import { Chip, OwesPill, PetAvatar, StatusPill } from './bits';
 
 /** One appointment: who, what, when, the money, and the buttons to move it along. */
 export function VisitSheet({ visit, today, onClose }: { visit: Visit | null; today: string; onClose: () => void }) {
@@ -60,7 +60,10 @@ function Body({ visit: v, today }: { visit: Visit; today: string }) {
     <>
       <SheetHeader>
         <SheetTitle className="flex flex-wrap items-center gap-2">
-          {v.pet.name} <span className="text-base font-normal text-muted-foreground">· {v.client.name}</span>
+          <PetAvatar name={v.pet.name} url={v.pet.photoUrl} size="md" />
+          <span>
+            {v.petNames} <span className="text-base font-normal text-muted-foreground">· {v.client.name}</span>
+          </span>
         </SheetTitle>
         <SheetDescription className="flex flex-wrap items-center gap-2">
           <StatusPill status={v.status} />
@@ -74,8 +77,18 @@ function Body({ visit: v, today }: { visit: Visit; today: string }) {
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
             <dt className="text-muted-foreground">When</dt>
             <dd className="text-right font-medium">{formatDay(v.date)}, {formatMinutes(v.start)} to {formatMinutes(v.end)}</dd>
-            <dt className="text-muted-foreground">Service</dt>
-            <dd className="text-right font-medium">{v.service} · {sizeLabel(v.size)} · {formatDuration(v.minutes)}</dd>
+            {v.pets.length === 1 && (
+              <>
+                <dt className="text-muted-foreground">Service</dt>
+                <dd className="text-right font-medium">{v.service} · {sizeLabel(v.size)} · {formatDuration(v.minutes)}</dd>
+              </>
+            )}
+            {v.pets.length > 1 && (
+              <>
+                <dt className="text-muted-foreground">Visit</dt>
+                <dd className="text-right font-medium">{v.summary} · {formatDuration(v.minutes)}</dd>
+              </>
+            )}
             <dt className="text-muted-foreground">Price</dt>
             <dd className="text-right text-base font-semibold">{money(v.price)}</dd>
             {v.client.phone && (
@@ -84,41 +97,69 @@ function Body({ visit: v, today }: { visit: Visit; today: string }) {
                 <dd className="select-all text-right">{v.client.phone}</dd>
               </>
             )}
-            {v.pet.breed && (
+            {v.pets.length === 1 && v.pet.breed && (
               <>
                 <dt className="text-muted-foreground">Breed</dt>
                 <dd className="text-right">{v.pet.breed}</dd>
               </>
             )}
-            {(v.notes || v.pet.notes) && (
+            {(v.notes || (v.pets.length === 1 && v.pet.notes)) && (
               <>
                 <dt className="text-muted-foreground">Notes</dt>
-                <dd className="text-right">{[v.pet.notes, v.notes].filter(Boolean).join(' · ')}</dd>
+                <dd className="text-right">{[v.pets.length === 1 ? v.pet.notes : null, v.notes].filter(Boolean).join(' · ')}</dd>
               </>
             )}
           </dl>
 
+          {v.pets.length > 1 && (
+            <ul className="mt-3 divide-y rounded-lg border">
+              {v.pets.map((p) => (
+                <li key={p.id} className={cn('flex items-center gap-3 px-3 py-2', p.done && 'text-muted-foreground')}>
+                  <PetAvatar name={p.name} url={p.photoUrl} size="sm" />
+                  <span className="min-w-0 flex-1">
+                    <span className={cn('font-display font-bold', p.done && 'line-through')}>{p.name}</span>
+                    <span className="text-muted-foreground"> · {p.service} · {sizeLabel(p.size)} · {formatDuration(p.minutes)}</span>
+                    {p.notes && <span className="block truncate text-xs text-muted-foreground">{p.notes}</span>}
+                  </span>
+                  <span className="font-mono text-xs font-semibold tabular-nums">{money(p.price)}</span>
+                  {(v.status === 'arrived' || v.status === 'confirmed') && (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      aria-pressed={p.done}
+                      title={p.done ? 'Finished; tap to undo' : 'Mark this pet finished'}
+                      onClick={() => run(p.done ? `${p.name} back to not finished.` : `${p.name} finished.`, () => setPetDone(p.id, !p.done))}
+                      className={cn('grid size-7 shrink-0 place-items-center rounded-full border', p.done ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-transparent hover:text-muted-foreground')}
+                    >
+                      <Check className="size-4" />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
           <div className="mt-4 flex flex-wrap gap-2">
             {v.status === 'new' && (
-              <Button type="button" className="h-10" disabled={pending} onClick={() => run(`${v.pet.name} confirmed for ${formatDay(v.date)}.`, () => setStatus(v.id, 'confirmed'))}>
+              <Button type="button" className="h-10" disabled={pending} onClick={() => run(`${v.petNames} confirmed for ${formatDay(v.date)}.`, () => setStatus(v.id, 'confirmed'))}>
                 {pending && <Loader2 className="animate-spin" />}
                 Confirm booking
               </Button>
             )}
             {v.status === 'confirmed' && (
-              <Button type="button" className="h-10" disabled={pending} onClick={() => run(`${v.pet.name} is in.`, () => setStatus(v.id, 'arrived'))}>
+              <Button type="button" className="h-10" disabled={pending} onClick={() => run(`${v.petNames} ${v.pets.length > 1 ? 'are' : 'is'} in.`, () => setStatus(v.id, 'arrived'))}>
                 {pending && <Loader2 className="animate-spin" />}
                 Arrived
               </Button>
             )}
             {(v.status === 'arrived' || v.status === 'confirmed') && (
-              <Button type="button" variant={v.status === 'arrived' ? 'default' : 'outline'} className="h-10" disabled={pending} onClick={() => run(`${v.pet.name} done.${v.balance > 0 ? ` ${money(v.balance)} to collect.` : ''}`, () => setStatus(v.id, 'done'))}>
+              <Button type="button" variant={v.status === 'arrived' ? 'default' : 'outline'} className="h-10" disabled={pending} onClick={() => run(`${v.petNames} done.${v.balance > 0 ? ` ${money(v.balance)} to collect.` : ''}`, () => setStatus(v.id, 'done'))}>
                 {pending && v.status === 'arrived' && <Loader2 className="animate-spin" />}
                 Done
               </Button>
             )}
             {(v.status === 'confirmed' || v.status === 'new') && v.date <= today && (
-              <Button type="button" variant="outline" className="h-10" disabled={pending} onClick={() => run(`${v.pet.name} marked as a no-show.`, () => setStatus(v.id, 'no_show'))}>
+              <Button type="button" variant="outline" className="h-10" disabled={pending} onClick={() => run(`${v.petNames} marked as a no-show.`, () => setStatus(v.id, 'no_show'))}>
                 No show
               </Button>
             )}

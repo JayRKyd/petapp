@@ -63,7 +63,7 @@ export function MoneyView({ data }: { data: MoneyData }) {
                     <div key={v.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg bg-muted/50 px-3 py-2 text-sm">
                       <span className="min-w-0">
                         <span className="block truncate">
-                          {v.pet.name} · {v.service} · {formatShort(v.date)}
+                          {v.petNames} · {v.summary} · {formatShort(v.date)}
                         </span>
                         <span className="block text-xs text-muted-foreground">
                           {money(v.paid)} of {money(v.price)} paid · {ago(v.date)}

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { Loader2, Search } from 'lucide-react';
+import { Camera, Loader2, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { addDays, formatDay, formatShort } from '@/lib/dates';
 import { Button } from '@/components/ui/button';
@@ -11,10 +11,10 @@ import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { SIZES, sizeLabel, type Size } from '@/features/booking/rules';
 import type { Pet } from '@/features/booking/store';
-import { deleteClient, deletePet, saveClient, savePet } from '../actions';
+import { deleteClient, deletePet, deletePetPhoto, saveClient, savePet, uploadPetPhoto } from '../actions';
 import type { BookingContext, ClientRow, Visit } from '../queries';
 import { money } from '../status';
-import { Chip, Field, OwesPill, StatusPill } from './bits';
+import { Chip, Field, OwesPill, PetAvatar, StatusPill } from './bits';
 import { BookSheet } from './BookSheet';
 import { PageHeader, Section, Stat } from './PageHeader';
 import { VisitSheet } from './VisitSheet';
@@ -134,7 +134,8 @@ export function ClientsView({ data, context, initialId }: { data: { today: strin
                   <td className="hidden px-3 py-2.5 md:table-cell">
                     <span className="flex flex-wrap gap-1">
                       {c.pets.map((p) => (
-                        <span key={p.id} className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium">
+                        <span key={p.id} className="inline-flex items-center gap-1 rounded-full bg-muted py-0.5 pl-0.5 pr-2 text-xs font-medium">
+                          <PetAvatar name={p.name} url={p.photoUrl} size="xs" />
                           {p.name} <span className="text-muted-foreground">· {sizeLabel(p.size)}</span>
                         </span>
                       ))}
@@ -220,8 +221,9 @@ function ClientPanel({ client: c, today, due, onVisit, onBook, onDeleted }: { cl
             editingPet === p.id ? (
               <PetForm key={p.id} pet={p} onDone={() => setEditingPet(null)} />
             ) : (
-              <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5">
-                <span className="min-w-0">
+              <div key={p.id} className="flex items-center gap-3 rounded-xl border px-3 py-2.5">
+                <PetAvatar name={p.name} url={p.photoUrl} size="md" />
+                <span className="min-w-0 flex-1">
                   <span className="font-display font-bold">{p.name}</span>
                   <span className="text-muted-foreground">
                     {' '}· {sizeLabel(p.size)}
@@ -248,7 +250,7 @@ function ClientPanel({ client: c, today, due, onVisit, onBook, onDeleted }: { cl
               <button key={v.id} type="button" onClick={() => onVisit(v.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 text-left hover:bg-accent/60">
                 <span className="min-w-0">
                   <span className="block truncate">
-                    <span className="font-medium">{v.pet.name}</span> <span className="text-muted-foreground">· {v.service}</span>
+                    <span className="font-medium">{v.petNames}</span> <span className="text-muted-foreground">· {v.summary}</span>
                   </span>
                   <span className="block text-xs text-muted-foreground">
                     {v.date >= today ? formatDay(v.date) : formatShort(v.date)} · {money(v.price)}
@@ -332,7 +334,7 @@ function ClientForm({ client: c, onDone, onDeleted }: { client: ClientRow; onDon
   );
 }
 
-function PetForm({ pet: p, onDone }: { pet: Pet; onDone: () => void }) {
+function PetForm({ pet: p, onDone }: { pet: Pet & { photoUrl: string | null }; onDone: () => void }) {
   const router = useRouter();
   const [name, setName] = useState(p.name);
   const [breed, setBreed] = useState(p.breed ?? '');
@@ -340,6 +342,34 @@ function PetForm({ pet: p, onDone }: { pet: Pet; onDone: () => void }) {
   const [notes, setNotes] = useState(p.notes ?? '');
   const [removing, setRemoving] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [uploading, setUploading] = useState(false);
+
+  /** Shrinks the photo on the phone to 800px before sending, so uploads are quick and small. */
+  async function pickPhoto(file: File) {
+    setUploading(true);
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 800 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.85));
+      if (!blob) throw new Error('Could not read that photo');
+      const form = new FormData();
+      form.append('photo', new File([blob], 'photo.jpg', { type: 'image/jpeg' }));
+      const r = await uploadPetPhoto(p.id, form);
+      if (r.ok) {
+        toast.success(`Photo saved for ${p.name}.`);
+        router.refresh();
+      } else toast.error(r.error);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not read that photo');
+    } finally {
+      setUploading(false);
+    }
+  }
+
   return (
     <form
       className="flex flex-col gap-3 rounded-xl border p-3"
@@ -355,6 +385,21 @@ function PetForm({ pet: p, onDone }: { pet: Pet; onDone: () => void }) {
         });
       }}
     >
+      <div className="flex items-center gap-3">
+        <PetAvatar name={p.name} url={p.photoUrl} size="lg" />
+        <div className="flex flex-col gap-1.5">
+          <label className={cn('inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border bg-card px-3 text-sm font-medium hover:bg-accent', uploading && 'pointer-events-none opacity-60')}>
+            {uploading ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />}
+            {p.photoUrl ? 'Change photo' : 'Add a photo'}
+            <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => e.target.files?.[0] && pickPhoto(e.target.files[0])} />
+          </label>
+          {p.photoUrl && (
+            <button type="button" className="text-left text-xs text-muted-foreground hover:text-foreground" onClick={() => startTransition(async () => { const r = await deletePetPhoto(p.id); if (r.ok) { toast.success('Photo removed.'); router.refresh(); } else toast.error(r.error); })}>
+              Remove photo
+            </button>
+          )}
+        </div>
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Name"><Input id="p-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Breed"><Input id="p-breed" value={breed} onChange={(e) => setBreed(e.target.value)} /></Field>

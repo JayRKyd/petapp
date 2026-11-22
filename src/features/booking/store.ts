@@ -34,13 +34,27 @@ export interface Pet {
 
 export type AppointmentStatus = 'new' | 'confirmed' | 'arrived' | 'done' | 'no_show' | 'cancelled';
 
+/** One pet in a visit with its service. A visit with two baths and a groom has three. */
+export interface VisitPet {
+  id: string;
+  petId: string;
+  serviceId: string;
+  size: Size;
+  minutes: number;
+  price: number;
+  doneAt: string | null;
+}
+
 export interface Appointment {
   id: string;
   code: string;
   date: string;
   /** Minutes after midnight. */
   start: number;
+  /** Total for the visit: the pets' minutes added up. */
   minutes: number;
+  pets: VisitPet[];
+  /** The first pet's service, size and id; price is the visit total. Kept for screens that show one line per visit. */
   serviceId: string;
   size: Size;
   price: number;
@@ -61,7 +75,7 @@ export interface Payment {
   method: 'cash' | 'card' | 'transfer' | null;
 }
 
-const APPOINTMENT_COLUMNS = 'id, code, client_id, date, start_minutes, minutes, status, source, notes, created_at, appointment_pets(id, pet_id, service_id, size, minutes, price)';
+const APPOINTMENT_COLUMNS = 'id, code, client_id, date, start_minutes, minutes, status, source, notes, created_at, appointment_pets(id, pet_id, service_id, size, minutes, price, done_at)';
 
 type AppointmentRow = {
   id: string;
@@ -74,7 +88,7 @@ type AppointmentRow = {
   source: string;
   notes: string | null;
   created_at: string;
-  appointment_pets: { id: string; pet_id: string; service_id: string; size: string; minutes: number; price: number }[];
+  appointment_pets: { id: string; pet_id: string; service_id: string; size: string; minutes: number; price: number; done_at: string | null }[];
 };
 
 function toAppointment(r: AppointmentRow): Appointment {
@@ -85,6 +99,7 @@ function toAppointment(r: AppointmentRow): Appointment {
     date: r.date,
     start: r.start_minutes,
     minutes: r.minutes,
+    pets: r.appointment_pets.map((p) => ({ id: p.id, petId: p.pet_id, serviceId: p.service_id, size: p.size as Size, minutes: p.minutes, price: Number(p.price), doneAt: p.done_at })),
     serviceId: first?.service_id ?? '',
     size: (first?.size ?? 'medium') as Size,
     price: r.appointment_pets.reduce((s, p) => s + Number(p.price), 0),
@@ -208,8 +223,21 @@ export async function getAppointment(id: string): Promise<Appointment | null> {
   return data ? toAppointment(data as AppointmentRow) : null;
 }
 
-export async function createAppointment(input: Omit<Appointment, 'id' | 'code' | 'createdAt'>): Promise<Appointment> {
+export type NewVisitPet = Omit<VisitPet, 'id' | 'doneAt'>;
+export interface NewAppointment {
+  date: string;
+  start: number;
+  clientId: string;
+  pets: NewVisitPet[];
+  notes: string | null;
+  status: AppointmentStatus;
+  source: 'online' | 'owner';
+}
+
+export async function createAppointment(input: NewAppointment): Promise<Appointment> {
   const db = supabaseServer();
+  if (!input.pets.length) throw new Error('A visit needs at least one pet');
+  const minutes = input.pets.reduce((s, p) => s + p.minutes, 0);
   const { data: seq, error: seqError } = await db.rpc('next_appointment_code');
   if (seqError) throw seqError;
   const { data: created, error } = await db
@@ -219,7 +247,7 @@ export async function createAppointment(input: Omit<Appointment, 'id' | 'code' |
       client_id: input.clientId,
       date: input.date,
       start_minutes: input.start,
-      minutes: input.minutes,
+      minutes,
       status: input.status,
       source: input.source,
       notes: input.notes,
@@ -227,14 +255,9 @@ export async function createAppointment(input: Omit<Appointment, 'id' | 'code' |
     .select('id')
     .single();
   if (error) throw error;
-  const { error: petError } = await db.from('appointment_pets').insert({
-    appointment_id: created.id,
-    pet_id: input.petId,
-    service_id: input.serviceId,
-    size: input.size,
-    minutes: input.minutes,
-    price: input.price,
-  });
+  const { error: petError } = await db.from('appointment_pets').insert(
+    input.pets.map((p) => ({ appointment_id: created.id, pet_id: p.petId, service_id: p.serviceId, size: p.size, minutes: p.minutes, price: p.price })),
+  );
   if (petError) {
     await db.from('appointments').delete().eq('id', created.id);
     throw petError;
@@ -293,4 +316,37 @@ export async function deletePet(id: string): Promise<boolean | 'has_appointments
   const { count: removed, error } = await db.from('pets').delete({ count: 'exact' }).eq('id', id);
   if (error) throw error;
   return !!removed;
+}
+
+/** Marks one pet in a visit finished (or not). */
+export async function setVisitPetDone(id: string, done: boolean): Promise<void> {
+  const { error } = await supabaseServer().from('appointment_pets').update({ done_at: done ? new Date().toISOString() : null }).eq('id', id);
+  if (error) throw error;
+}
+
+/** Uploads a pet's photo and records its path. Replaces any photo the pet had. */
+export async function savePetPhoto(petId: string, bytes: Uint8Array, contentType: string): Promise<string> {
+  const db = supabaseServer();
+  const ext = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+  const path = `${petId}/${Date.now()}.${ext}`;
+  const { error } = await db.storage.from('pet-photos').upload(path, bytes, { contentType, upsert: true });
+  if (error) throw error;
+  const old = await getPet(petId);
+  await updatePet(petId, { photoPath: path });
+  if (old?.photoPath && old.photoPath !== path) await db.storage.from('pet-photos').remove([old.photoPath]);
+  return path;
+}
+
+export async function removePetPhoto(petId: string): Promise<void> {
+  const db = supabaseServer();
+  const pet = await getPet(petId);
+  if (pet?.photoPath) await db.storage.from('pet-photos').remove([pet.photoPath]);
+  await updatePet(petId, { photoPath: null });
+}
+
+/** The public address of a pet's photo, or null. */
+export function petPhotoUrl(photoPath: string | null): string | null {
+  if (!photoPath) return null;
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  return base ? `${base}/storage/v1/object/public/pet-photos/${photoPath}` : null;
 }

@@ -107,16 +107,16 @@ export function ScheduleView({ data }: { data: WeekData }) {
                     key={v.id}
                     type="button"
                     onClick={() => setSelectedId(v.id)}
-                    title={`${v.pet.name} · ${v.client.name} · ${v.service} · ${formatMinutes(v.start)} to ${formatMinutes(v.end)}`}
+                    title={`${v.petNames} · ${v.client.name} · ${v.summary} · ${formatMinutes(v.start)} to ${formatMinutes(v.end)}`}
                     className={cn('absolute inset-x-1 overflow-hidden rounded-md border-l-[3px] px-2 py-1 text-left text-[11px] leading-tight shadow-sm transition-shadow hover:shadow-md', BLOCK[v.status])}
                     style={{ top: `calc(${y(v.start)} + 1px)`, height: `calc(${((v.end - v.start) / span) * 100}% - 3px)` }}
                   >
                     <span className="block truncate font-bold">
-                      {v.pet.name} <span className="font-normal opacity-80">· {formatMinutes(v.start)}</span>
+                      {v.petNames} <span className="font-normal opacity-80">· {formatMinutes(v.start)}</span>
                     </span>
                     <span className="block truncate">{v.client.name}</span>
                     <span className="block truncate opacity-80">
-                      {v.service}
+                      {v.summary}
                       {v.owed > 0 && v.status === 'done' ? ` · owes ${money(v.owed)}` : ''}
                     </span>
                   </button>
@@ -160,11 +160,11 @@ export function ScheduleView({ data }: { data: WeekData }) {
                 <span className="font-mono text-sm font-semibold tabular-nums">{formatMinutes(v.start)}</span>
                 <span className="min-w-0">
                   <span className="flex flex-wrap items-center gap-x-2">
-                    <span className="font-display font-bold">{v.pet.name}</span>
+                    <span className="font-display font-bold">{v.petNames}</span>
                     <span className="truncate text-sm text-muted-foreground">{v.client.name}</span>
                     <OwesPill owed={v.owed} done={v.status === 'done'} />
                   </span>
-                  <span className="block truncate text-sm text-muted-foreground">{v.service} · {money(v.price)}</span>
+                  <span className="block truncate text-sm text-muted-foreground">{v.summary} · {money(v.price)}</span>
                 </span>
                 <StatusPill status={v.status} />
               </button>
