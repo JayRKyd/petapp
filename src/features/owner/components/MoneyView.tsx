@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
+import { Settings } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { addDays, diffDays, formatShort } from '@/lib/dates';
 import { Button } from '@/components/ui/button';
@@ -29,7 +31,11 @@ export function MoneyView({ data }: { data: MoneyData }) {
 
   return (
     <div className="flex w-full flex-col gap-5 px-4 py-5 md:px-6 md:py-6">
-      <PageHeader title="Money" subtitle="What was paid on finished jobs, counted the day the job was done." />
+      <PageHeader title="Money" subtitle="What was paid on finished jobs, counted the day the job was done.">
+        <Link href="/settings" className="flex h-9 items-center gap-1.5 rounded-lg border bg-card px-3 text-sm font-medium hover:bg-accent md:hidden">
+          <Settings className="size-4" /> Settings
+        </Link>
+      </PageHeader>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Today" value={money(takings.today)} hint={`${jobs.today} job${jobs.today === 1 ? '' : 's'} done`} />

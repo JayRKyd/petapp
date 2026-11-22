@@ -3,15 +3,14 @@
 import { useMemo, useState, useTransition } from 'react';
 import { ChevronLeft, ChevronRight, Loader2, PawPrint } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { BUSINESS, hoursLine } from '@/lib/business';
 import { addDays, formatDay, weekdayShort, dayOfMonth } from '@/lib/dates';
 import type { DayAvailability } from '../slots';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { requestBooking } from '../actions';
 import type { Availability } from '../queries';
-import { SERVICES, SIZES, serviceById, sizeLabel, type Size } from '../rules';
-import { firstFree, formatDuration, formatMinutes, slotsFor, toMinutes } from '../slots';
+import { SIZES, serviceById, sizeLabel, type Size } from '../rules';
+import { firstFree, formatDuration, formatMinutes, slotsFor } from '../slots';
 
 type Step = 'service' | 'time' | 'details' | 'done';
 
@@ -20,8 +19,8 @@ type Step = 'service' | 'time' | 'details' | 'done';
  * Built for a phone; on a wider screen a summary sits beside it.
  */
 export function BookingFlow({ availability }: { availability: Availability }) {
-  const opens = toMinutes(BUSINESS.opens);
-  const closes = toMinutes(BUSINESS.closes);
+  const { services, rules, business } = availability;
+  const SERVICES = services;
 
   const [step, setStep] = useState<Step>('service');
   const [size, setSize] = useState<Size>('medium');
@@ -36,15 +35,16 @@ export function BookingFlow({ availability }: { availability: Availability }) {
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(true);
   const [pending, startTransition] = useTransition();
 
-  const service = serviceId ? serviceById(serviceId) : null;
+  const service = serviceId ? serviceById(services, serviceId) : null;
   const minutes = service ? service.minutes[size] : 0;
   const price = service ? service.price[size] : 0;
   const day = date ? availability.days.find((d) => d.date === date) ?? null : null;
-  const slots = useMemo(() => (day && service ? slotsFor(day, minutes, opens, closes) : []), [day, service, minutes, opens, closes]);
-  const next = useMemo(() => (service ? firstFree(availability.days, minutes, opens, closes) : null), [availability.days, service, minutes, opens, closes]);
-  const freeCount = (d: (typeof availability.days)[number]) => (service ? slotsFor(d, minutes, opens, closes).filter((s) => s.free).length : 0);
+  const slots = useMemo(() => (day && service ? slotsFor(day, minutes, rules) : []), [day, service, minutes, rules]);
+  const next = useMemo(() => (service ? firstFree(availability.days, minutes, rules) : null), [availability.days, service, minutes, rules]);
+  const freeCount = (d: (typeof availability.days)[number]) => (service ? slotsFor(d, minutes, rules).filter((s) => s.free).length : 0);
 
   const phoneOk = phone.replace(/\D/g, '').length >= 7;
   const detailsOk = name.trim().length >= 2 && phoneOk && petName.trim().length >= 1;
@@ -74,6 +74,7 @@ export function BookingFlow({ availability }: { availability: Availability }) {
         const result = await requestBooking({ serviceId: service.id, size, date, start, name, phone, petName, breed: breed || undefined, notes: notes || undefined });
         if (result.ok) {
           setCode(result.code);
+          setConfirmed(result.confirmed);
           go('done');
         } else if (result.slotGone) {
           setStart(null);
@@ -99,7 +100,7 @@ export function BookingFlow({ availability }: { availability: Availability }) {
   }
 
   const stepIndex = { service: 1, time: 2, details: 3, done: 3 }[step];
-  const hint = step === 'service' ? (service ? `${service.name} · ${formatDuration(minutes)}` : 'Pick a service to carry on') : step === 'time' ? (when ?? 'Pick a day and time') : BUSINESS.payment;
+  const hint = step === 'service' ? (service ? `${service.name} · ${formatDuration(minutes)}` : 'Pick a service to carry on') : step === 'time' ? (when ?? 'Pick a day and time') : business.payment;
   const nextButton =
     step === 'service' ? (
       <Button type="button" className="h-12 text-base" disabled={!service} onClick={() => go('time')}>
@@ -124,10 +125,10 @@ export function BookingFlow({ availability }: { availability: Availability }) {
             <span className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground">
               <PawPrint className="size-4" />
             </span>
-            {BUSINESS.name}
+            {business.name}
           </div>
           <p className="text-sm text-muted-foreground">
-            {BUSINESS.town} · {hoursLine()}
+            {business.town} · {business.hoursLine}
           </p>
         </header>
         {step !== 'done' && (
@@ -308,9 +309,10 @@ export function BookingFlow({ availability }: { availability: Availability }) {
           {step === 'done' && service && (
             <div className="flex flex-col items-center gap-4 pt-4 text-center">
               <span className="grid size-16 place-items-center rounded-full bg-accent font-display text-3xl font-bold text-primary">✓</span>
-              <h1 className="text-2xl font-semibold">You&apos;re booked, {name.trim().split(' ')[0]}</h1>
+              <h1 className="text-2xl font-semibold">{confirmed ? `You're booked, ${name.trim().split(' ')[0]}` : `Request sent, ${name.trim().split(' ')[0]}`}</h1>
               <p className="max-w-[34ch] text-muted-foreground">
-                {petName.trim()} is in for a {service.name.toLowerCase()} on <b className="text-foreground">{when}</b>. We&apos;ll send a confirmation to {phone} and a reminder the day before.
+                {petName.trim()} is {confirmed ? 'in' : 'down'} for a {service.name.toLowerCase()} on <b className="text-foreground">{when}</b>.{' '}
+                {confirmed ? `We'll send a confirmation to ${phone} and a reminder the day before.` : `We'll confirm by message to ${phone} shortly.`}
               </p>
               <div className="w-full text-left">
                 <Summary service={service.name} size={size} price={price} when={null} minutes={minutes} total />
@@ -318,7 +320,7 @@ export function BookingFlow({ availability }: { availability: Availability }) {
               <p className="text-sm text-muted-foreground">
                 Booking code <code className="select-all rounded-md bg-muted px-2 py-0.5 font-mono text-foreground">{code}</code>
               </p>
-              <p className="text-xs text-muted-foreground">To change or cancel, message us on {BUSINESS.phone} with that code.</p>
+              <p className="text-xs text-muted-foreground">To change or cancel, message us{business.phone ? ` on ${business.phone}` : ''} with that code.</p>
               <Button type="button" variant="ghost" onClick={again}>
                 Book another pet
               </Button>
@@ -353,7 +355,7 @@ export function BookingFlow({ availability }: { availability: Availability }) {
           <dt className="text-muted-foreground">Pet</dt><dd className="text-right font-semibold">{petName || '–'}</dd>
           <dt className="text-muted-foreground">Price</dt><dd className="text-right font-semibold tabular-nums">{service ? `$${price}` : '–'}</dd>
         </dl>
-        {step !== 'done' && <p className="border-t pt-3 text-xs text-muted-foreground">{BUSINESS.payment}</p>}
+        {step !== 'done' && <p className="border-t pt-3 text-xs text-muted-foreground">{business.payment}</p>}
       </aside>
     </>
   );

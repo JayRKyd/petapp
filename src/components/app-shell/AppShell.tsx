@@ -3,9 +3,8 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { CalendarDays, DollarSign, LogOut, PawPrint, Plus, Sun, Users } from 'lucide-react';
+import { CalendarDays, DollarSign, LogOut, PawPrint, Plus, Settings, Sun, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { BUSINESS } from '@/lib/business';
 import { Button } from '@/components/ui/button';
 import { BookSheet } from '@/features/owner/components/BookSheet';
 import type { BookingContext } from '@/features/owner/queries';
@@ -17,6 +16,7 @@ const NAV = [
   { href: '/clients', label: 'Clients', icon: Users },
   { href: '/money', label: 'Money', icon: DollarSign },
 ];
+const MORE = [{ href: '/settings', label: 'Settings', icon: Settings }];
 
 /** Rail on a wide screen, tabs on a phone, and the New appointment sheet on both. */
 export function AppShell({ context, children }: { context: BookingContext; children: React.ReactNode }) {
@@ -31,7 +31,7 @@ export function AppShell({ context, children }: { context: BookingContext; child
           <span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground">
             <PawPrint className="size-3.5" />
           </span>
-          <span className="truncate">{BUSINESS.name}</span>
+          <span className="truncate">{context.settings.business.name}</span>
         </div>
         <Button type="button" className="mb-2 h-10 justify-start" onClick={() => setBooking(true)}>
           <Plus /> New appointment
@@ -42,6 +42,11 @@ export function AppShell({ context, children }: { context: BookingContext; child
           </Link>
         ))}
         <div className="mt-auto flex flex-col gap-1 border-t pt-3">
+          {MORE.map((n) => (
+            <Link key={n.href} href={n.href} className={cn('flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium', pathname.startsWith(n.href) ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:bg-card/70')}>
+              <n.icon className="size-4" /> {n.label}
+            </Link>
+          ))}
           <Link href="/book" target="_blank" className="rounded-lg px-3 py-2 text-xs text-muted-foreground hover:bg-card/70">
             View the booking page
           </Link>

@@ -275,3 +275,22 @@ export async function deletePayment(id: string): Promise<boolean> {
   if (error) throw error;
   return !!count;
 }
+
+/** True when removed; 'has_appointments' when the record is referenced and must stay. */
+export async function deleteClient(id: string): Promise<boolean | 'has_appointments'> {
+  const db = supabaseServer();
+  const { count } = await db.from('appointments').select('*', { count: 'exact', head: true }).eq('client_id', id);
+  if (count) return 'has_appointments';
+  const { count: removed, error } = await db.from('clients').delete({ count: 'exact' }).eq('id', id);
+  if (error) throw error;
+  return !!removed;
+}
+
+export async function deletePet(id: string): Promise<boolean | 'has_appointments'> {
+  const db = supabaseServer();
+  const { count } = await db.from('appointment_pets').select('*', { count: 'exact', head: true }).eq('pet_id', id);
+  if (count) return 'has_appointments';
+  const { count: removed, error } = await db.from('pets').delete({ count: 'exact' }).eq('id', id);
+  if (error) throw error;
+  return !!removed;
+}

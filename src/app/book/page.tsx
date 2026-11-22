@@ -1,14 +1,15 @@
 import type { Metadata } from 'next';
 import { Clock, MapPin, PawPrint, Phone } from 'lucide-react';
-import { BUSINESS, hoursLine } from '@/lib/business';
 import { getAvailability } from '@/features/booking/queries';
+import { getSettings } from '@/features/settings/queries';
 import { BookingFlow } from '@/features/booking/components/BookingFlow';
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = {
-  title: `Book a groom · ${BUSINESS.name}`,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { business } = await getSettings();
+  return { title: `Book a groom · ${business.name}` };
+}
 
 /**
  * The public page. On a phone it is the booking flow edge to edge; on a
@@ -17,6 +18,7 @@ export const metadata: Metadata = {
  */
 export default async function BookPage() {
   const availability = await getAvailability();
+  const { business } = availability;
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="hidden border-b bg-card md:block">
@@ -25,12 +27,12 @@ export default async function BookPage() {
             <span className="grid size-9 place-items-center rounded-full bg-primary text-primary-foreground">
               <PawPrint className="size-4" />
             </span>
-            {BUSINESS.name}
+            {business.name}
           </div>
           <ul className="flex items-center gap-6 text-sm text-muted-foreground">
-            <li className="flex items-center gap-1.5"><MapPin className="size-4" /> {BUSINESS.town}</li>
-            <li className="flex items-center gap-1.5"><Clock className="size-4" /> {hoursLine()}</li>
-            <li className="flex items-center gap-1.5"><Phone className="size-4" /> <span className="select-all text-foreground">{BUSINESS.phone}</span></li>
+            {business.town && <li className="flex items-center gap-1.5"><MapPin className="size-4" /> {business.town}</li>}
+            <li className="flex items-center gap-1.5"><Clock className="size-4" /> {business.hoursLine}</li>
+            {business.phone && <li className="flex items-center gap-1.5"><Phone className="size-4" /> <span className="select-all text-foreground">{business.phone}</span></li>}
           </ul>
         </div>
       </header>
@@ -43,8 +45,8 @@ export default async function BookPage() {
 
       <footer className="hidden border-t md:block">
         <div className="mx-auto flex w-full max-w-[1500px] flex-wrap items-center justify-between gap-3 px-[6vw] py-5 text-sm text-muted-foreground">
-          <span>{BUSINESS.name} · {BUSINESS.town}</span>
-          <span>{hoursLine()} · {BUSINESS.phone}</span>
+          <span>{business.name}{business.town ? ` · ${business.town}` : ''}</span>
+          <span>{business.hoursLine}{business.phone ? ` · ${business.phone}` : ''}</span>
         </div>
       </footer>
     </div>

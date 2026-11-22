@@ -1,11 +1,10 @@
 'use server';
 
 import { z } from 'zod';
-import { BUSINESS } from '@/lib/business';
 import { isISODate } from '@/lib/dates';
 import { getAvailability } from './queries';
 import { SIZES, serviceById, type Size } from './rules';
-import { isFree, toMinutes } from './slots';
+import { isFree } from './slots';
 import { createAppointment, createClient, createPet, findClientByPhone, listPets } from './store';
 
 const schema = z.object({
@@ -23,7 +22,7 @@ const schema = z.object({
 export type BookingInput = z.input<typeof schema>;
 
 export type BookingResult =
-  | { ok: true; code: string }
+  | { ok: true; code: string; confirmed: boolean }
   | { ok: false; error: string; /** The time went while they were typing: send them back to pick another. */ slotGone?: boolean };
 
 /**
@@ -35,15 +34,15 @@ export async function requestBooking(input: BookingInput): Promise<BookingResult
   const parsed = schema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check the form' };
   const d = parsed.data;
-  const service = serviceById(d.serviceId);
+  const availability = await getAvailability();
+  const service = serviceById(availability.services, d.serviceId);
   if (!service) return { ok: false, error: 'Pick a service' };
   const size = d.size as Size;
   if (d.phone.replace(/\D/g, '').length < 7) return { ok: false, error: 'Enter a number we can reach you on' };
 
-  const availability = await getAvailability();
   const day = availability.days.find((x) => x.date === d.date);
   if (!day) return { ok: false, error: 'That day is not open for online booking', slotGone: true };
-  if (!isFree(day, d.start, service.minutes[size], toMinutes(BUSINESS.opens), toMinutes(BUSINESS.closes))) {
+  if (!isFree(day, d.start, service.minutes[size], availability.rules)) {
     return { ok: false, error: 'That time was just taken. Pick another one.', slotGone: true };
   }
 
@@ -53,6 +52,7 @@ export async function requestBooking(input: BookingInput): Promise<BookingResult
     pets.find((p) => p.name.toLowerCase() === d.petName.toLowerCase()) ??
     (await createPet({ clientId: client.id, name: d.petName, breed: d.breed || null, size, notes: null }));
 
+  const confirmed = availability.settings.booking.autoConfirm;
   const appointment = await createAppointment({
     date: d.date,
     start: d.start,
@@ -63,8 +63,8 @@ export async function requestBooking(input: BookingInput): Promise<BookingResult
     clientId: client.id,
     petId: pet.id,
     notes: d.notes || null,
-    status: 'new',
+    status: confirmed ? 'confirmed' : 'new',
     source: 'online',
   });
-  return { ok: true, code: appointment.code };
+  return { ok: true, code: appointment.code, confirmed };
 }

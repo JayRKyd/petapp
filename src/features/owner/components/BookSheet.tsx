@@ -5,13 +5,12 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { Loader2, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { BUSINESS } from '@/lib/business';
 import { formatDay, weekdayShort, dayOfMonth } from '@/lib/dates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { SERVICES, SIZES, serviceById, type Size } from '@/features/booking/rules';
-import { formatDuration, formatMinutes, slotsFor, toMinutes } from '@/features/booking/slots';
+import { SIZES, serviceById, type Size } from '@/features/booking/rules';
+import { formatDuration, formatMinutes, slotsFor } from '@/features/booking/slots';
 import { ownerBook } from '../actions';
 import type { BookingContext } from '../queries';
 import { money } from '../status';
@@ -50,8 +49,8 @@ export function BookSheet({
 
 function Form({ context, initialDate, initialClientId, onDone }: { context: BookingContext; initialDate: string | null; initialClientId: string | null; onDone: () => void }) {
   const router = useRouter();
-  const opens = toMinutes(BUSINESS.opens);
-  const closes = toMinutes(BUSINESS.closes);
+  const SERVICES = context.services;
+  const rules = context.rules;
   const preset = initialClientId ? context.clients.find((c) => c.id === initialClientId) ?? null : null;
   const [q, setQ] = useState(preset?.name ?? '');
   const [clientId, setClientId] = useState<string | null>(preset?.id ?? null);
@@ -59,7 +58,7 @@ function Form({ context, initialDate, initialClientId, onDone }: { context: Book
   const [petId, setPetId] = useState<string | null>(preset && preset.pets.length === 1 ? preset.pets[0].id : null);
   const [newPet, setNewPet] = useState('');
   const [size, setSize] = useState<Size>(preset && preset.pets.length === 1 ? preset.pets[0].size : 'medium');
-  const [serviceId, setServiceId] = useState<string>('full');
+  const [serviceId, setServiceId] = useState<string>(SERVICES[0]?.id ?? '');
   const [date, setDate] = useState<string>(initialDate ?? context.today);
   const [start, setStart] = useState<number | null>(null);
   const [price, setPrice] = useState('');
@@ -74,12 +73,12 @@ function Form({ context, initialDate, initialClientId, onDone }: { context: Book
   );
   const creatingClient = !client && needle.length >= 2;
   const pet = client?.pets.find((p) => p.id === petId) ?? null;
-  const service = serviceById(serviceId)!;
+  const service = serviceById(SERVICES, serviceId) ?? SERVICES[0];
   const minutes = service.minutes[size];
   const suggested = service.price[size];
   const total = price !== '' ? Number(price) || 0 : suggested;
   const day = context.days.find((d) => d.date === date) ?? null;
-  const slots = day ? slotsFor(day, minutes, opens, closes) : [];
+  const slots = day && service ? slotsFor(day, minutes, rules) : [];
   const days = context.days.slice(0, 21);
   const canSave = (!!client || creatingClient) && (!!pet || newPet.trim().length > 0) && !!day && start !== null;
 
@@ -217,7 +216,7 @@ function Form({ context, initialDate, initialClientId, onDone }: { context: Book
         <Field label="Day">
           <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none]">
             {days.map((d) => {
-              const n = slotsFor(d, minutes, opens, closes).filter((s) => s.free).length;
+              const n = slotsFor(d, minutes, rules).filter((s) => s.free).length;
               const isToday = d.date === context.today;
               return (
                 <button

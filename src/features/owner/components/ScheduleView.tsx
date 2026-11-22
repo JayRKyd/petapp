@@ -89,6 +89,8 @@ export function ScheduleView({ data }: { data: WeekData }) {
             </div>
             {days.map((d) => (
               <div key={d.date} className={cn('relative border-l', d.closed && 'bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,var(--color-muted)_6px,var(--color-muted)_7px)]', d.date === today && 'bg-accent/30')} style={{ height: `${(span / 60) * HOUR_PX}px` }}>
+                {!d.closed && d.opens > opens && <div className="absolute inset-x-0 top-0 bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,var(--color-muted)_6px,var(--color-muted)_7px)]" style={{ height: y(d.opens) }} />}
+                {!d.closed && d.closes < closes && <div className="absolute inset-x-0 bottom-0 bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,var(--color-muted)_6px,var(--color-muted)_7px)]" style={{ top: y(d.closes) }} />}
                 {hours.map((h) => (
                   <div key={h} className="absolute inset-x-0 border-t" style={{ top: y(h) }} />
                 ))}

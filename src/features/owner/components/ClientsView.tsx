@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { SIZES, sizeLabel, type Size } from '@/features/booking/rules';
 import type { Pet } from '@/features/booking/store';
-import { saveClient, savePet } from '../actions';
+import { deleteClient, deletePet, saveClient, savePet } from '../actions';
 import type { BookingContext, ClientRow, Visit } from '../queries';
 import { money } from '../status';
 import { Chip, Field, OwesPill, StatusPill } from './bits';
@@ -76,7 +76,7 @@ export function ClientsView({ data, context, initialId }: { data: { today: strin
   };
   const pets = clients.reduce((s, c) => s + c.pets.length, 0);
 
-  const panel = selected ? <ClientPanel key={selected.id} client={selected} today={today} due={isDue(selected)} onVisit={setVisitId} onBook={() => setBookFor(selected.id)} /> : null;
+  const panel = selected ? <ClientPanel key={selected.id} client={selected} today={today} due={isDue(selected)} onVisit={setVisitId} onBook={() => setBookFor(selected.id)} onDeleted={() => setSelectedId(null)} /> : null;
 
   return (
     <div className="flex w-full flex-col lg:grid lg:h-dvh lg:grid-cols-[minmax(0,1fr)_380px] lg:overflow-hidden">
@@ -176,13 +176,13 @@ export function ClientsView({ data, context, initialId }: { data: { today: strin
   );
 }
 
-function ClientPanel({ client: c, today, due, onVisit, onBook }: { client: ClientRow; today: string; due: boolean; onVisit: (id: string) => void; onBook: () => void }) {
+function ClientPanel({ client: c, today, due, onVisit, onBook, onDeleted }: { client: ClientRow; today: string; due: boolean; onVisit: (id: string) => void; onBook: () => void; onDeleted: () => void }) {
   const [editing, setEditing] = useState(false);
   const [editingPet, setEditingPet] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-5 px-5 py-5 text-sm">
       {editing ? (
-        <ClientForm client={c} onDone={() => setEditing(false)} />
+        <ClientForm client={c} onDone={() => setEditing(false)} onDeleted={onDeleted} />
       ) : (
         <div className="flex flex-col gap-1">
           <div className="flex items-start justify-between gap-3">
@@ -267,11 +267,12 @@ function ClientPanel({ client: c, today, due, onVisit, onBook }: { client: Clien
   );
 }
 
-function ClientForm({ client: c, onDone }: { client: ClientRow; onDone: () => void }) {
+function ClientForm({ client: c, onDone, onDeleted }: { client: ClientRow; onDone: () => void; onDeleted: () => void }) {
   const router = useRouter();
   const [name, setName] = useState(c.name);
   const [phone, setPhone] = useState(c.phone ?? '');
   const [notes, setNotes] = useState(c.notes ?? '');
+  const [removing, setRemoving] = useState(false);
   const [pending, startTransition] = useTransition();
   return (
     <form
@@ -291,10 +292,42 @@ function ClientForm({ client: c, onDone }: { client: ClientRow; onDone: () => vo
       <Field label="Name"><Input id="c-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
       <Field label="Phone"><Input id="c-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
       <Field label="Notes"><Input id="c-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything to remember" /></Field>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={pending}>{pending && <Loader2 className="animate-spin" />}Save</Button>
         <Button type="button" size="sm" variant="outline" onClick={onDone}>Cancel</Button>
+        {!removing && (
+          <Button type="button" size="sm" variant="ghost" className="ml-auto text-muted-foreground" onClick={() => setRemoving(true)}>
+            Delete client
+          </Button>
+        )}
       </div>
+      {removing && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-red-50 p-3 text-sm dark:bg-red-950/30">
+          <span>Delete {c.name} and their {c.pets.length === 1 ? 'pet' : `${c.pets.length} pets`}? {c.history.length ? 'They have visits on file, so this will be refused.' : 'This cannot be undone.'}</span>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={pending}
+            onClick={() =>
+              startTransition(async () => {
+                const r = await deleteClient(c.id);
+                if (r.ok) {
+                  toast.success(`Deleted ${c.name}.`);
+                  onDeleted();
+                  router.refresh();
+                } else toast.error(r.error);
+                setRemoving(false);
+              })
+            }
+          >
+            Yes, delete
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => setRemoving(false)}>
+            Keep
+          </Button>
+        </div>
+      )}
     </form>
   );
 }
@@ -305,6 +338,7 @@ function PetForm({ pet: p, onDone }: { pet: Pet; onDone: () => void }) {
   const [breed, setBreed] = useState(p.breed ?? '');
   const [size, setSize] = useState<Size>(p.size);
   const [notes, setNotes] = useState(p.notes ?? '');
+  const [removing, setRemoving] = useState(false);
   const [pending, startTransition] = useTransition();
   return (
     <form
@@ -333,10 +367,42 @@ function PetForm({ pet: p, onDone }: { pet: Pet; onDone: () => void }) {
         </div>
       </Field>
       <Field label="Grooming notes"><Input id="p-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Nervous with clippers, short on the body…" /></Field>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button type="submit" size="sm" disabled={pending}>{pending && <Loader2 className="animate-spin" />}Save</Button>
         <Button type="button" size="sm" variant="outline" onClick={onDone}>Cancel</Button>
+        {!removing && (
+          <Button type="button" size="sm" variant="ghost" className="ml-auto text-muted-foreground" onClick={() => setRemoving(true)}>
+            Delete pet
+          </Button>
+        )}
       </div>
+      {removing && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-red-50 p-3 text-sm dark:bg-red-950/30">
+          <span>Delete {p.name}? A pet with visits on file stays for the record.</span>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={pending}
+            onClick={() =>
+              startTransition(async () => {
+                const r = await deletePet(p.id);
+                if (r.ok) {
+                  toast.success(`Deleted ${p.name}.`);
+                  onDone();
+                  router.refresh();
+                } else toast.error(r.error);
+                setRemoving(false);
+              })
+            }
+          >
+            Yes, delete
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => setRemoving(false)}>
+            Keep
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

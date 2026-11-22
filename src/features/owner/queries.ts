@@ -1,8 +1,9 @@
 import 'server-only';
-import { BUSINESS } from '@/lib/business';
 import { addDays, todayISO, type ISODate } from '@/lib/dates';
-import { serviceById, type Size } from '@/features/booking/rules';
-import type { DayAvailability } from '@/features/booking/slots';
+import { serviceById, type Service, type Size } from '@/features/booking/rules';
+import type { DayAvailability, SlotRules } from '@/features/booking/slots';
+import { dayFor, getSettings, listOverrides } from '@/features/settings/queries';
+import type { DayOverride, Settings } from '@/features/settings/types';
 import {
   listAllAppointments,
   listAppointments,
@@ -52,7 +53,8 @@ export interface WeekData {
   today: ISODate;
   /** The Monday. */
   weekStart: ISODate;
-  days: { date: ISODate; closed: boolean; visits: Visit[] }[];
+  days: { date: ISODate; closed: boolean; opens: number; closes: number; override: DayOverride | null; visits: Visit[] }[];
+  /** Earliest opening and latest closing across the week, for the grid. */
   opens: number;
   closes: number;
 }
@@ -84,14 +86,17 @@ export interface MoneyData {
 export interface BookingContext {
   today: ISODate;
   clients: (Client & { pets: Pet[] })[];
-  /** Today onwards, for the owner; includes days closed to online booking. */
+  /** Today onwards, for the owner; further ahead than clients can book. */
   days: DayAvailability[];
+  rules: SlotRules;
+  services: Service[];
+  settings: Settings;
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
 async function build(appointments: Appointment[]): Promise<Visit[]> {
-  const [clients, pets, payments] = await Promise.all([listClients(), listPets(), listPayments()]);
+  const [clients, pets, payments, settings] = await Promise.all([listClients(), listPets(), listPayments(), getSettings()]);
   const clientById = new Map(clients.map((c) => [c.id, c]));
   const petById = new Map(pets.map((p) => [p.id, p]));
   return appointments.map((a) => {
@@ -107,7 +112,7 @@ async function build(appointments: Appointment[]): Promise<Visit[]> {
       start: a.start,
       end: a.start + a.minutes,
       minutes: a.minutes,
-      service: serviceById(a.serviceId)?.name ?? a.serviceId,
+      service: serviceById(settings.services, a.serviceId)?.name ?? a.serviceId,
       size: a.size,
       price: a.price,
       paid,
@@ -154,15 +159,18 @@ export async function getWeek(weekStart?: ISODate): Promise<WeekData> {
   const today = todayISO();
   const start = weekStart ?? weekStartOf(today);
   const end = addDays(start, 6);
-  const visits = (await build(await listAppointments(start, end))).filter((v) => v.status !== 'cancelled');
+  const [visitsAll, settings, overrides] = await Promise.all([build(await listAppointments(start, end)), getSettings(), listOverrides(start, end)]);
+  const visits = visitsAll.filter((v) => v.status !== 'cancelled');
   const days = [];
   for (let d = start; d <= end; d = addDays(d, 1)) {
-    const weekday = new Date(`${d}T12:00:00Z`).getUTCDay();
-    days.push({ date: d, closed: BUSINESS.closedDays.includes(weekday), visits: visits.filter((v) => v.date === d) });
+    const day = dayFor(d, settings, overrides, []);
+    days.push({ date: d, closed: day.closed, opens: day.opens, closes: day.closes, override: overrides.find((o) => o.date === d) ?? null, visits: visits.filter((v) => v.date === d) });
   }
-  const [oh, om] = BUSINESS.opens.split(':').map(Number);
-  const [ch, cm] = BUSINESS.closes.split(':').map(Number);
-  return { today, weekStart: start, days, opens: oh * 60 + om, closes: ch * 60 + cm };
+  const open = days.filter((d) => !d.closed);
+  // The grid spans the week's widest hours, and always shows any visit that falls outside them.
+  const opens = Math.min(...open.map((d) => d.opens), ...visits.map((v) => v.start), 9 * 60);
+  const closes = Math.max(...open.map((d) => d.closes), ...visits.map((v) => v.end), 17 * 60);
+  return { today, weekStart: start, days, opens, closes };
 }
 
 export async function getClients(): Promise<{ today: ISODate; clients: ClientRow[] }> {
@@ -221,19 +229,18 @@ export async function getMoney(): Promise<MoneyData> {
 export async function getBookingContext(): Promise<BookingContext> {
   const today = todayISO();
   const last = addDays(today, 60);
-  const [clients, pets, booked] = await Promise.all([listClients(), listPets(), listAppointments(today, last)]);
+  const [clients, pets, booked, settings, overrides] = await Promise.all([listClients(), listPets(), listAppointments(today, last), getSettings(), listOverrides(today, last)]);
   const days: DayAvailability[] = [];
   for (let d = today; d <= last; d = addDays(d, 1)) {
-    const weekday = new Date(`${d}T12:00:00Z`).getUTCDay();
-    days.push({
-      date: d,
-      closed: BUSINESS.closedDays.includes(weekday),
-      busy: booked.filter((a) => a.date === d && a.status !== 'cancelled' && a.status !== 'no_show').map((a) => [a.start, a.start + a.minutes]),
-    });
+    const busy = booked.filter((a) => a.date === d && a.status !== 'cancelled' && a.status !== 'no_show').map((a) => [a.start, a.start + a.minutes] as [number, number]);
+    days.push(dayFor(d, settings, overrides, busy));
   }
   return {
     today,
     clients: clients.map((c) => ({ ...c, pets: pets.filter((p) => p.clientId === c.id) })).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
     days,
+    rules: { step: settings.booking.slotStepMinutes, capacity: settings.booking.capacity },
+    services: settings.services,
+    settings,
   };
 }

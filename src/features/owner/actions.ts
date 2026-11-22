@@ -2,15 +2,17 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { BUSINESS } from '@/lib/business';
 import { isISODate, todayISO } from '@/lib/dates';
 import { SIZES, serviceById, type Size } from '@/features/booking/rules';
-import { isFree, toMinutes } from '@/features/booking/slots';
+import { isFree } from '@/features/booking/slots';
+import { dayFor, getSettings, listOverrides } from '@/features/settings/queries';
 import {
   createAppointment,
   createClient,
   createPayment,
   createPet,
+  deleteClient as removeClient,
+  deletePet as removePet,
   deletePayment as removePayment,
   getAppointment,
   listAppointments,
@@ -92,17 +94,17 @@ export async function ownerBook(input: OwnerBookInput): Promise<Result & { id?: 
   const parsed = bookSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check the form' };
   const d = parsed.data;
-  const service = serviceById(d.serviceId);
+  const context = await getBookingContext();
+  const service = serviceById(context.services, d.serviceId);
   if (!service) return { ok: false, error: 'Pick a service' };
   const size = d.size as Size;
   if (!d.clientId && !d.newClient) return { ok: false, error: 'Pick a client or type a new name' };
   if (!d.petId && !d.newPet) return { ok: false, error: 'Pick a pet or type its name' };
   if (d.date < todayISO()) return { ok: false, error: 'That day has passed' };
 
-  const context = await getBookingContext();
   const day = context.days.find((x) => x.date === d.date);
   if (!day) return { ok: false, error: 'Pick a day in the next 60 days' };
-  if (!isFree(day, d.start, service.minutes[size], toMinutes(BUSINESS.opens), toMinutes(BUSINESS.closes))) {
+  if (!isFree(day, d.start, service.minutes[size], context.rules)) {
     return { ok: false, error: 'That time is taken, or the job would run past closing' };
   }
 
@@ -136,9 +138,9 @@ export async function moveAppointment(input: z.input<typeof moveSchema>): Promis
   const a = await getAppointment(parsed.data.id);
   if (!a) return { ok: false, error: 'Appointment not found' };
   const others = (await listAppointments(parsed.data.date, parsed.data.date)).filter((o) => o.id !== a.id && o.status !== 'cancelled' && o.status !== 'no_show');
-  const weekday = new Date(`${parsed.data.date}T12:00:00Z`).getUTCDay();
-  const day = { date: parsed.data.date, closed: BUSINESS.closedDays.includes(weekday), busy: others.map((o) => [o.start, o.start + o.minutes] as [number, number]) };
-  if (!isFree(day, parsed.data.start, a.minutes, toMinutes(BUSINESS.opens), toMinutes(BUSINESS.closes))) {
+  const [settings, overrides] = await Promise.all([getSettings(), listOverrides(parsed.data.date, parsed.data.date)]);
+  const day = dayFor(parsed.data.date, settings, overrides, others.map((o) => [o.start, o.start + o.minutes] as [number, number]));
+  if (!isFree(day, parsed.data.start, a.minutes, { step: settings.booking.slotStepMinutes, capacity: settings.booking.capacity })) {
     return { ok: false, error: 'That time is taken, or the job would run past closing' };
   }
   await updateAppointment(a.id, { date: parsed.data.date, start: parsed.data.start });
@@ -175,6 +177,24 @@ export async function savePet(input: z.input<typeof petSchema>): Promise<Result>
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check the form' };
   const { id, ...patch } = parsed.data;
   if (!(await updatePet(id, { ...patch, size: patch.size as Size, breed: patch.breed || null, notes: patch.notes || null }))) return { ok: false, error: 'Pet not found' };
+  refresh();
+  return { ok: true };
+}
+
+/** Removes a client and their pets. Refused while they have an appointment on file, so history stays whole. */
+export async function deleteClient(id: string): Promise<Result> {
+  const r = await removeClient(id);
+  if (r === 'has_appointments') return { ok: false, error: 'This client has appointments on file. Cancel or keep those; the client stays for the record.' };
+  if (!r) return { ok: false, error: 'Client not found' };
+  refresh();
+  return { ok: true };
+}
+
+/** Removes a pet. Refused while it has an appointment on file. */
+export async function deletePet(id: string): Promise<Result> {
+  const r = await removePet(id);
+  if (r === 'has_appointments') return { ok: false, error: 'This pet has appointments on file, so it stays for the record.' };
+  if (!r) return { ok: false, error: 'Pet not found' };
   refresh();
   return { ok: true };
 }

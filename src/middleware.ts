@@ -4,7 +4,7 @@ import { SESSION_COOKIE, verifySessionToken } from '@/lib/auth';
 /** Clients only see /book. Everything else is the owner's and needs the sign-in cookie. */
 const PUBLIC = ['/book', '/sign-in'];
 /** The owner's screens. After sign-in, only these are safe to return to. */
-const OWNER_ROUTES = ['/today', '/schedule', '/clients', '/money'];
+const OWNER_ROUTES = ['/today', '/schedule', '/clients', '/money', '/settings'];
 /** Addresses people guess for the owner's side; they all mean "take me to the app". */
 const ALIASES = ['/admin', '/dashboard', '/login', '/owner', '/app'];
 
