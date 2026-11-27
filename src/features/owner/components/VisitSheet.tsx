@@ -163,6 +163,16 @@ function Body({ visit: v, today }: { visit: Visit; today: string }) {
                 No show
               </Button>
             )}
+            {v.status === 'done' && (
+              <Button type="button" variant="ghost" className="h-10 text-muted-foreground" disabled={pending} onClick={() => run(`${v.petNames} back to booked.`, () => setStatus(v.id, 'confirmed'))}>
+                Not done yet
+              </Button>
+            )}
+            {v.status === 'no_show' && (
+              <Button type="button" variant="ghost" className="h-10 text-muted-foreground" disabled={pending} onClick={() => run(`${v.petNames} back to booked.`, () => setStatus(v.id, 'confirmed'))}>
+                Not a no-show
+              </Button>
+            )}
             {v.status !== 'done' && v.status !== 'cancelled' && !cancelling && (
               <Button type="button" variant="ghost" className="h-10 text-muted-foreground" onClick={() => setCancelling(true)}>
                 Cancel
