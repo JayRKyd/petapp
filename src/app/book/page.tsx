@@ -24,7 +24,7 @@ export default async function BookPage() {
     <div className="flex min-h-dvh flex-col">
       <header className="hidden bg-[#141014] text-white md:block">
         <div className="mx-auto flex w-full max-w-[1500px] items-center justify-between gap-6 px-[6vw] py-4">
-          <Wordmark name={business.name} tagline={business.tagline} size="md" onDark className="items-start text-left" />
+          <Wordmark name={business.name} tagline={business.tagline} size="md" onDark />
           <ul className="flex items-center gap-6 text-sm text-[#D9A9C4]">
             {business.town && <li className="flex items-center gap-1.5"><MapPin className="size-4" /> {business.town}</li>}
             <li className="flex items-center gap-1.5"><Clock className="size-4" /> {business.hoursLine}</li>

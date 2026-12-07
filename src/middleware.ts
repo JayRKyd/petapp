@@ -25,5 +25,6 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|icons/|manifest.webmanifest|api/public).*)'],
+  // Files such as the logo, icons and the manifest are public; only pages go through the guard.
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon|apple-icon|logo\\.jpg|icons/|manifest.webmanifest|api/public).*)'],
 };

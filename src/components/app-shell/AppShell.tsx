@@ -27,9 +27,9 @@ export function AppShell({ context, children }: { context: BookingContext; child
 
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-[200px] shrink-0 flex-col gap-1 border-r bg-muted/40 px-3 py-5 md:flex">
+      <aside className="sticky top-0 hidden h-dvh w-[220px] shrink-0 flex-col gap-1 border-r bg-muted/40 px-3 py-5 md:flex">
         <div className="px-1 pb-4">
-          <Wordmark name={context.settings.business.name} size="sm" className="[&>span:last-child]:flex [&>span:last-child]:flex-col [&>span:last-child]:text-[1.1rem] [&_span]:ml-0" />
+          <Wordmark name={context.settings.business.name} size="sm" className="[&>span:last-child]:flex [&>span:last-child]:flex-col [&>span:last-child]:text-[0.95rem] [&_span]:ml-0" />
         </div>
         <Button type="button" className="mb-2 h-10 justify-start" onClick={() => setBooking(true)}>
           <Plus /> New appointment

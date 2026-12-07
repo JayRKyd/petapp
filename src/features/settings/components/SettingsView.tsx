@@ -277,13 +277,21 @@ function ServicesBlock({ services: initial }: { services: ServiceSetting[] }) {
         <div className="flex flex-col gap-3">
           {list.map((s, i) => (
             <div key={s.id} className="flex flex-col gap-3 rounded-lg border p-3">
-              <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]">
+              <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
                 <Input className="h-10 font-semibold" value={s.name} placeholder="Service name" onChange={(e) => update(i, { name: e.target.value })} maxLength={60} aria-label="Service name" />
-                <Input className="h-10" value={s.description} placeholder="What it includes" onChange={(e) => update(i, { description: e.target.value })} maxLength={120} aria-label="Description" />
                 <Button type="button" variant="ghost" size="sm" className="h-10 text-muted-foreground" disabled={list.length <= 1} onClick={() => setList(list.filter((_, j) => j !== i))} aria-label={`Remove ${s.name}`}>
                   <Trash2 className="size-4" />
                 </Button>
               </div>
+              <textarea
+                className="min-h-20 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                value={s.description}
+                placeholder={'What it includes, one thing per line:\nFull bath\nNail clipping'}
+                onChange={(e) => update(i, { description: e.target.value })}
+                maxLength={500}
+                rows={3}
+                aria-label="What it includes"
+              />
               <div className="grid grid-cols-3 gap-3">
                 {SIZES.map((z) => (
                   <div key={z.value} className="flex flex-col gap-1.5 rounded-md bg-muted/50 p-2.5">

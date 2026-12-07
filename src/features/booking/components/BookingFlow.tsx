@@ -13,6 +13,12 @@ import type { Availability } from '../queries';
 import { SIZES, serviceById, sizeLabel, type Service, type Size } from '../rules';
 import { firstFree, formatDuration, formatMinutes, slotsFor } from '../slots';
 
+/** The owner writes what a service includes one item per line; on the card it reads as one line. */
+function includesLine(description: string): string {
+  const items = description.split(/\r?\n/).map((s) => s.replace(/^[-•*]\s*/, '').trim()).filter(Boolean);
+  return items.join(' · ');
+}
+
 type Step = 'service' | 'time' | 'details' | 'done';
 
 /** One pet the client is booking in. The first is picked on the service step; more can be added there. */
@@ -187,7 +193,7 @@ export function BookingFlow({ availability }: { availability: Availability }) {
                     >
                       <span className="min-w-0">
                         <span className="block font-display text-base font-bold">{s.name}</span>
-                        <span className="block text-sm text-muted-foreground">{s.description}</span>
+                        <span className="block text-sm text-muted-foreground">{includesLine(s.description)}</span>
                       </span>
                       <span className="shrink-0 text-right">
                         <span className="block font-display text-lg font-bold tabular-nums">${s.price[first.size]}</span>

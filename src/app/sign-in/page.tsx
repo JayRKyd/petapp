@@ -14,7 +14,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
   const [{ next }, { business }] = await Promise.all([searchParams, getSettings()]);
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center gap-6 px-5 py-10">
-      <div className="flex justify-center">
+      <div className="-mx-5 flex justify-center overflow-hidden px-2">
         <Wordmark name={business.name} tagline={business.tagline} size="lg" />
       </div>
       <SignInForm next={next && OWNER_ROUTES.some((r) => next === r || next.startsWith(r + '/')) ? next : '/today'} />

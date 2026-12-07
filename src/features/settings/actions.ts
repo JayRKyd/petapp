@@ -30,7 +30,7 @@ const servicesSchema = z
     z.object({
       id: z.string().trim().min(1).max(40),
       name: z.string().trim().min(1, 'Every service needs a name').max(60),
-      description: z.string().trim().max(120),
+      description: z.string().trim().max(500),
       price: sizePrices,
       minutes: sizeMinutes,
     }),
