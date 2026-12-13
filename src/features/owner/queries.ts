@@ -194,9 +194,12 @@ export async function getWeek(weekStart?: ISODate): Promise<WeekData> {
     days.push({ date: d, closed: day.closed, opens: day.opens, closes: day.closes, override: overrides.find((o) => o.date === d) ?? null, visits: visits.filter((v) => v.date === d) });
   }
   const open = days.filter((d) => !d.closed);
-  // The grid spans the week's widest hours, and always shows any visit that falls outside them.
-  const opens = Math.min(...open.map((d) => d.opens), ...visits.map((v) => v.start), 9 * 60);
-  const closes = Math.max(...open.map((d) => d.closes), ...visits.map((v) => v.end), 17 * 60);
+  // The grid spans the week's widest hours, rounded to whole hours, and always
+  // shows any visit that falls outside them. A week with no open days shows 9 to 5.
+  const starts = [...open.map((d) => d.opens), ...visits.map((v) => v.start)];
+  const ends = [...open.map((d) => d.closes), ...visits.map((v) => v.end)];
+  const opens = starts.length ? Math.floor(Math.min(...starts) / 60) * 60 : 9 * 60;
+  const closes = ends.length ? Math.max(Math.ceil(Math.max(...ends) / 60) * 60, opens + 60) : 17 * 60;
   return { today, weekStart: start, days, opens, closes };
 }
 
