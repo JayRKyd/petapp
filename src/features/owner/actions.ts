@@ -188,6 +188,17 @@ const clientSchema = z.object({
   notes: z.string().trim().max(1000).nullable(),
 });
 
+const newClientSchema = clientSchema.omit({ id: true });
+
+/** A client added by hand, before any booking. Pets are added from the client's card. */
+export async function addClient(input: z.input<typeof newClientSchema>): Promise<Result & { id?: string }> {
+  const parsed = newClientSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check the form' };
+  const created = await createClient({ name: parsed.data.name, phone: parsed.data.phone || null, notes: parsed.data.notes || null });
+  refresh();
+  return { ok: true, id: created.id };
+}
+
 export async function saveClient(input: z.input<typeof clientSchema>): Promise<Result> {
   const parsed = clientSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check the form' };

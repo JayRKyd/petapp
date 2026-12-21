@@ -32,7 +32,7 @@ export function Wordmark({ name, tagline, size = 'md', onDark = false, className
       <span className={cn('inline-flex items-center gap-2.5 leading-tight', className)}>
         {picture}
         <span className={cn('font-script', scale)}>
-          <span className="whitespace-nowrap text-primary">{first || last}</span>
+          <span className={cn('whitespace-nowrap', onDark ? 'text-[#ff8ac5]' : 'text-primary')}>{first || last}</span>
           {first && last ? <span className={cn('ml-1.5 whitespace-nowrap', onDark ? 'text-white' : 'text-foreground')}>{last}</span> : null}
         </span>
       </span>

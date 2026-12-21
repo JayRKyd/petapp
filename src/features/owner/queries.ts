@@ -1,5 +1,5 @@
 import 'server-only';
-import { addDays, todayISO, type ISODate } from '@/lib/dates';
+import { addDays, addMonths, todayISO, weekStartOf, type ISODate } from '@/lib/dates';
 import { serviceById, type Service, type Size } from '@/features/booking/rules';
 import type { DayAvailability, SlotRules } from '@/features/booking/slots';
 import { dayFor, getSettings, listOverrides } from '@/features/settings/queries';
@@ -45,15 +45,20 @@ export interface Visit {
   notes: string | null;
   status: AppointmentStatus;
   source: 'online' | 'owner';
+  createdAt: string;
 }
 
 export interface DayData {
   today: ISODate;
   date: ISODate;
+  /** Opening and closing that day, or null when closed. */
+  hours: { opens: number; closes: number } | null;
   visits: Visit[];
   /** Online bookings not yet looked at, whatever day they are for. */
   requests: Visit[];
-  counts: { booked: number; done: number; owed: number; takings: number };
+  /** The day after, for the box at the side. */
+  tomorrow: { date: ISODate; closed: boolean; visits: Visit[] };
+  counts: { booked: number; done: number; owed: number; owing: number; takings: number };
 }
 
 export interface WeekData {
@@ -71,7 +76,8 @@ export interface ClientRow {
   name: string;
   phone: string | null;
   notes: string | null;
-  pets: (Pet & { photoUrl: string | null })[];
+  createdAt: string;
+  pets: (Pet & { photoUrl: string | null; usual: string | null })[];
   visits: number;
   last: ISODate | null;
   next: ISODate | null;
@@ -82,12 +88,23 @@ export interface ClientRow {
 
 export interface MoneyData {
   today: ISODate;
-  takings: { today: number; week: number; month: number };
-  jobs: { today: number; week: number; month: number };
+  /** 'YYYY-MM' being shown. */
+  month: string;
+  /** Takings from jobs done in the month, and how many. */
+  takings: number;
+  jobs: number;
+  /** Visits booked from today on, whatever month: price and count. */
+  ahead: { amount: number; count: number };
+  /** Still to collect on finished jobs, all time. */
   owed: number;
   outstanding: Visit[];
-  /** Last 8 weeks, oldest first: takings from jobs done that week. */
-  weeks: { weekStart: ISODate; takings: number; jobs: number }[];
+  /** Twelve months ending with the shown month, oldest first. */
+  months: { month: string; takings: number; jobs: number }[];
+  byService: { name: string; jobs: number; taken: number }[];
+  /** Newest first. */
+  payments: { id: string; visitId: string; amount: number; paidOn: ISODate; method: string | null; clientName: string; petNames: string }[];
+  /** The month of the first visit on record, so empty months read as "no records" rather than zero. */
+  firstMonth: string | null;
 }
 
 export interface BookingContext {
@@ -151,6 +168,7 @@ async function build(appointments: Appointment[]): Promise<Visit[]> {
       notes: a.notes,
       status: a.status,
       source: a.source,
+      createdAt: a.createdAt,
     };
   });
 }
@@ -158,29 +176,31 @@ async function build(appointments: Appointment[]): Promise<Visit[]> {
 export async function getDay(date?: ISODate): Promise<DayData> {
   const today = todayISO();
   const d = date ?? today;
-  const all = await build(await listAllAppointments());
+  const next = addDays(d, 1);
+  const [all, settings, overrides] = await Promise.all([build(await listAllAppointments()), getSettings(), listOverrides(d, next)]);
   const visits = all.filter((v) => v.date === d && v.status !== 'cancelled').sort((a, b) => a.start - b.start);
   const requests = all.filter((v) => v.status === 'new' && v.date >= today).sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
   const done = visits.filter((v) => v.status === 'done');
+  const day = dayFor(d, settings, overrides, []);
+  const tomorrow = dayFor(next, settings, overrides, []);
   return {
     today,
     date: d,
+    hours: day.closed ? null : { opens: day.opens, closes: day.closes },
     visits,
     requests,
+    tomorrow: { date: next, closed: tomorrow.closed, visits: all.filter((v) => v.date === next && v.status !== 'cancelled').sort((a, b) => a.start - b.start) },
     counts: {
       booked: visits.filter((v) => v.status !== 'no_show').length,
       done: done.length,
       takings: round(done.reduce((s, v) => s + v.paid, 0)),
       owed: round(done.reduce((s, v) => s + v.owed, 0)),
+      owing: new Set(done.filter((v) => v.owed > 0).map((v) => v.client.id)).size,
     },
   };
 }
 
-/** The Monday on or before the date. */
-export function weekStartOf(date: ISODate): ISODate {
-  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
-  return addDays(date, -((weekday + 6) % 7));
-}
+export { weekStartOf, addMonths };
 
 export async function getWeek(weekStart?: ISODate): Promise<WeekData> {
   const today = todayISO();
@@ -210,12 +230,19 @@ export async function getClients(): Promise<{ today: ISODate; clients: ClientRow
     const history = visits.filter((v) => v.client.id === c.id && v.status !== 'cancelled').sort((a, b) => b.date.localeCompare(a.date) || b.start - a.start);
     const done = history.filter((v) => v.status === 'done');
     const upcoming = history.filter((v) => v.date >= today && v.status !== 'done' && v.status !== 'no_show');
+    // The service a pet has had most often, for "Full groom usually".
+    const usualFor = (petId: string): string | null => {
+      const counts = new Map<string, number>();
+      for (const v of done) for (const p of v.pets) if (p.petId === petId) counts.set(p.service, (counts.get(p.service) ?? 0) + 1);
+      return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    };
     return {
       id: c.id,
       name: c.name,
       phone: c.phone,
       notes: c.notes,
-      pets: pets.filter((p) => p.clientId === c.id).map((p) => ({ ...p, photoUrl: petPhotoUrl(p.photoPath) })),
+      createdAt: c.createdAt,
+      pets: pets.filter((p) => p.clientId === c.id).map((p) => ({ ...p, photoUrl: petPhotoUrl(p.photoPath), usual: usualFor(p.id) })),
       visits: done.length,
       last: done[0]?.date ?? null,
       next: upcoming.length ? upcoming[upcoming.length - 1].date : null,
@@ -228,30 +255,58 @@ export async function getClients(): Promise<{ today: ISODate; clients: ClientRow
   return { today, clients: rows };
 }
 
-export async function getMoney(): Promise<MoneyData> {
+export async function getMoney(month?: string): Promise<MoneyData> {
   const today = todayISO();
+  const shown = month && /^\d{4}-\d{2}$/.test(month) ? month : today.slice(0, 7);
   const visits = await build(await listAllAppointments());
   const done = visits.filter((v) => v.status === 'done');
-  const weekStart = weekStartOf(today);
-  const monthStart = today.slice(0, 8) + '01';
   const sum = (list: Visit[]) => round(list.reduce((s, v) => s + v.paid, 0));
-  const todayJobs = done.filter((v) => v.date === today);
-  const weekJobs = done.filter((v) => v.date >= weekStart);
-  const monthJobs = done.filter((v) => v.date >= monthStart);
-  const weeks = [];
-  for (let i = 7; i >= 0; i--) {
-    const ws = addDays(weekStart, -7 * i);
-    const we = addDays(ws, 6);
-    const jobs = done.filter((v) => v.date >= ws && v.date <= we);
-    weeks.push({ weekStart: ws, takings: sum(jobs), jobs: jobs.length });
+  const inMonth = (m: string) => done.filter((v) => v.date.slice(0, 7) === m);
+  const monthJobs = inMonth(shown);
+
+  const months = [];
+  for (let i = 11; i >= 0; i--) {
+    const m = addMonths(shown, -i);
+    const jobs = inMonth(m);
+    months.push({ month: m, takings: sum(jobs), jobs: jobs.length });
   }
+
+  const byService = new Map<string, { jobs: number; taken: number }>();
+  for (const v of monthJobs) {
+    // Spread what was paid across the visit's pets by their share of the price.
+    for (const p of v.pets) {
+      const share = v.price > 0 ? v.paid * (p.price / v.price) : 0;
+      const row = byService.get(p.service) ?? { jobs: 0, taken: 0 };
+      row.jobs += 1;
+      row.taken += share;
+      byService.set(p.service, row);
+    }
+  }
+
+  const aheadVisits = visits.filter((v) => v.date >= today && (v.status === 'confirmed' || v.status === 'new' || v.status === 'arrived'));
+  const byVisit = new Map(visits.map((v) => [v.id, v]));
+  const payments = visits
+    .flatMap((v) => v.payments.map((p) => ({ ...p, visitId: v.id })))
+    .sort((a, b) => b.paidOn.localeCompare(a.paidOn))
+    .slice(0, 8)
+    .map((p) => {
+      const v = byVisit.get(p.visitId)!;
+      return { id: p.id, visitId: v.id, amount: p.amount, paidOn: p.paidOn, method: p.method, clientName: v.client.name, petNames: v.petNames };
+    });
+  const first = visits.map((v) => v.date).sort()[0] ?? null;
+
   return {
     today,
-    takings: { today: sum(todayJobs), week: sum(weekJobs), month: sum(monthJobs) },
-    jobs: { today: todayJobs.length, week: weekJobs.length, month: monthJobs.length },
+    month: shown,
+    takings: sum(monthJobs),
+    jobs: monthJobs.length,
+    ahead: { amount: round(aheadVisits.reduce((s, v) => s + v.price, 0)), count: aheadVisits.length },
     owed: round(done.reduce((s, v) => s + v.owed, 0)),
     outstanding: done.filter((v) => v.owed > 0).sort((a, b) => a.date.localeCompare(b.date)),
-    weeks,
+    months,
+    byService: [...byService.entries()].map(([name, r]) => ({ name, jobs: r.jobs, taken: round(r.taken) })).sort((a, b) => b.taken - a.taken),
+    payments,
+    firstMonth: first ? first.slice(0, 7) : null,
   };
 }
 

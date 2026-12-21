@@ -61,6 +61,19 @@ export function formatLong(date: ISODate): string {
   return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
 }
 
+/** The Monday on or before the date. */
+export function weekStartOf(date: ISODate): ISODate {
+  const weekday = toUTC(date).getUTCDay();
+  return addDays(date, -((weekday + 6) % 7));
+}
+
+/** 'YYYY-MM' moved by n months. */
+export function addMonths(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const total = y * 12 + (m - 1) + n;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
+}
+
 export function weekdayShort(date: ISODate): string {
   return WEEKDAYS[toUTC(date).getUTCDay()];
 }

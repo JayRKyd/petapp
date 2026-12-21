@@ -21,6 +21,19 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-rail: var(--rail);
+  --color-rail-foreground: var(--rail-foreground);
+  --color-rail-muted: var(--rail-muted);
+  --color-rail-on: var(--rail-on);
+  --color-rail-line: var(--rail-line);
+  --color-band: var(--band);
+  --color-hatch: var(--hatch);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
   --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-display), var(--font-body), ui-sans-serif, system-ui, sans-serif;
   --font-script: var(--font-script), cursive;
@@ -30,48 +43,79 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* Bath & Boujie: hot pink as the one accent, on a faint blush ground with white cards. Hue 350 throughout. */
+/*
+ * Bath & Bougie: one pink in many tones. There is no grey and no pure black.
+ * Text is wine, secondary text is mauve, borders are rose, the page is petal,
+ * cards are a warm white, the rail is plum. Hot pink is the single accent:
+ * the primary button, the active choice, the "in now" state.
+ */
 :root {
   --radius: 0.75rem;
-  --background: oklch(0.985 0.012 350);
-  --foreground: oklch(0.22 0.04 350);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.22 0.04 350);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.22 0.04 350);
-  --primary: oklch(0.58 0.24 350);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.95 0.03 350);
-  --secondary-foreground: oklch(0.3 0.06 350);
-  --muted: oklch(0.95 0.025 350);
-  --muted-foreground: oklch(0.55 0.06 350);
-  --accent: oklch(0.93 0.06 350);
-  --accent-foreground: oklch(0.42 0.18 350);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.9 0.05 350);
-  --input: oklch(0.9 0.05 350);
-  --ring: oklch(0.58 0.24 350);
+  --background: #f9eef4;
+  --foreground: #3a1630;
+  --card: #fffafc;
+  --card-foreground: #3a1630;
+  --popover: #fffafc;
+  --popover-foreground: #3a1630;
+  --primary: #e6007e;
+  --primary-foreground: #ffffff;
+  --secondary: #f6e3ec;
+  --secondary-foreground: #3a1630;
+  --muted: #f6e3ec;
+  --muted-foreground: #92687f;
+  --accent: #fcdcec;
+  --accent-foreground: #a8005c;
+  --destructive: #b6244a;
+  --border: #efd6e3;
+  --input: #e2bdd1;
+  --ring: #e6007e;
+  --rail: #3a1630;
+  --rail-foreground: #ffe9f4;
+  --rail-muted: #d8a9c4;
+  --rail-on: #522541;
+  --rail-line: #5a2a49;
+  --band: #fcf4f8;
+  --hatch: #f1dde8;
+  --ok: #2a7d5c;
+  --ok-soft: #dff1e8;
+  --warn: #a85a1c;
+  --warn-soft: #fbe9d8;
+  --bad: #b6244a;
+  --bad-soft: #fbe0e7;
 }
 
 .dark {
-  --background: oklch(0.16 0.025 350);
-  --foreground: oklch(0.96 0.01 350);
-  --card: oklch(0.21 0.03 350);
-  --card-foreground: oklch(0.96 0.01 350);
-  --popover: oklch(0.21 0.03 350);
-  --popover-foreground: oklch(0.96 0.01 350);
-  --primary: oklch(0.7 0.22 350);
-  --primary-foreground: oklch(0.14 0.03 350);
-  --secondary: oklch(0.27 0.04 350);
-  --secondary-foreground: oklch(0.96 0.01 350);
-  --muted: oklch(0.27 0.04 350);
-  --muted-foreground: oklch(0.72 0.05 350);
-  --accent: oklch(0.32 0.08 350);
-  --accent-foreground: oklch(0.9 0.08 350);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.7 0.22 350);
+  --background: #1b0d16;
+  --foreground: #f8e6ef;
+  --card: #27141f;
+  --card-foreground: #f8e6ef;
+  --popover: #27141f;
+  --popover-foreground: #f8e6ef;
+  --primary: #ff4fa8;
+  --primary-foreground: #1b0d16;
+  --secondary: #3d2233;
+  --secondary-foreground: #f8e6ef;
+  --muted: #3d2233;
+  --muted-foreground: #b58ca3;
+  --accent: #45183a;
+  --accent-foreground: #ff8ac5;
+  --destructive: #ff8aa8;
+  --border: #3d2233;
+  --input: #543046;
+  --ring: #ff4fa8;
+  --rail: #120810;
+  --rail-foreground: #f8e6ef;
+  --rail-muted: #a8829a;
+  --rail-on: #2a1424;
+  --rail-line: #2d1726;
+  --band: #22111c;
+  --hatch: #2e1826;
+  --ok: #6fd6a0;
+  --ok-soft: #163a2a;
+  --warn: #f3b06a;
+  --warn-soft: #3b2614;
+  --bad: #ff8aa8;
+  --bad-soft: #43182a;
 }
 
 @layer base {
@@ -85,4 +129,8 @@
     font-family: var(--font-display);
     text-wrap: balance;
   }
+}
+
+@utility hatched {
+  background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--hatch) 7px 8px);
 }
