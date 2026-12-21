@@ -6,11 +6,11 @@ import type { AppointmentStatus } from '@/features/booking/store';
  * warm, booked is blush, in now is hot pink, done is rose, a no-show is red.
  */
 export const STATUS: Record<AppointmentStatus, { label: string; pill: string; block: string }> = {
-  new: { label: 'Request', pill: 'bg-warn-soft text-warn', block: 'bg-warn-soft text-foreground border-warn' },
-  confirmed: { label: 'Booked', pill: 'bg-accent text-accent-foreground', block: 'bg-accent text-foreground border-accent-foreground' },
-  arrived: { label: 'In', pill: 'bg-primary text-primary-foreground', block: 'bg-primary text-primary-foreground border-primary-foreground' },
-  done: { label: 'Done', pill: 'bg-muted text-muted-foreground', block: 'bg-muted text-muted-foreground border-input' },
-  no_show: { label: 'No show', pill: 'bg-bad-soft text-bad', block: 'bg-bad-soft text-bad line-through border-bad' },
+  new: { label: 'Request', pill: 'bg-warn-soft text-warn', block: 'bg-warn-soft text-foreground border-warn/30 border-l-warn' },
+  confirmed: { label: 'Booked', pill: 'bg-accent text-accent-foreground', block: 'bg-accent text-foreground border-accent-foreground/20 border-l-accent-foreground' },
+  arrived: { label: 'In', pill: 'bg-primary text-primary-foreground', block: 'bg-primary text-primary-foreground border-primary border-l-primary-foreground/70' },
+  done: { label: 'Done', pill: 'bg-muted text-muted-foreground', block: 'bg-muted text-muted-foreground border-input/60 border-l-input' },
+  no_show: { label: 'No show', pill: 'bg-bad-soft text-bad', block: 'bg-bad-soft text-bad line-through border-bad/30 border-l-bad' },
   cancelled: { label: 'Cancelled', pill: 'bg-muted text-muted-foreground line-through', block: 'hidden' },
 };
 

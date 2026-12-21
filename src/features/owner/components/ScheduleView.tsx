@@ -17,6 +17,7 @@ import { PaidPill, StatusPill } from './bits';
 import { PageHeader, Segmented, Stepper } from './PageHeader';
 import { VisitSheet } from './VisitSheet';
 import { useNowMinutes } from './useNow';
+import { useSize } from './useSize';
 
 type View = 'week' | 'day';
 type Day = WeekData['days'][number];
@@ -225,38 +226,8 @@ function WeekCalendar({ data, now, onOpen }: { data: WeekData; now: number; onOp
                 </Link>
               );
             }
-            const groups = groupsFor(live);
-            const lanes = lanesFor(groups);
             const flipCard = i >= days.length - 2 || days.slice(i + 1).every((x) => x.closed);
-            return (
-              <div key={d.date} className={cn('relative border-l', d.date === today && 'bg-band')} style={{ minHeight: (span / 60) * MIN_HOUR_PX }}>
-                {d.opens > opens && <div className="hatched absolute inset-x-0 top-0" style={{ height: y(d.opens) }} />}
-                {d.closes < closes && <div className="hatched absolute inset-x-0 bottom-0" style={{ top: y(d.closes) }} />}
-                {hours.map((h) => (
-                  <div key={h} className="absolute inset-x-0 border-t" style={{ top: y(h) }} />
-                ))}
-                {hours.map((h) => (
-                  <div key={`${h}-half`} className="absolute inset-x-0 border-t border-dashed border-border/70" style={{ top: y(h + 30) }} />
-                ))}
-                {live.length === 0 && <span className="absolute inset-x-0 top-[58%] text-center text-[11px] font-bold text-input">Nothing booked</span>}
-                {d.date === today && now >= opens && now <= closes && (
-                  <div className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-primary" style={{ top: y(now) }}>
-                    <span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-primary" />
-                  </div>
-                )}
-                {groups.map((g) => {
-                  const { lane, lanes: count } = lanes.get(g.key) ?? { lane: 0, lanes: 1 };
-                  const front = g.items[0];
-                  const geometry = {
-                    top: `calc(${y(front.start)} + 1px)`,
-                    height: `calc(${((front.end - front.start) / span) * 100}% - 3px)`,
-                    left: `calc(${(lane / count) * 100}% + 4px)`,
-                    width: `calc(${100 / count}% - 8px)`,
-                  };
-                  return <WeekBlock key={g.key} group={g} style={geometry} today={today} date={d.date} now={now} flipCard={flipCard || (count > 1 && lane === count - 1 && openCount <= 3)} onOpen={onOpen} />;
-                })}
-              </div>
-            );
+            return <DayColumn key={d.date} day={d} live={live} today={today} now={now} opens={opens} closes={closes} hours={hours} flipCard={flipCard} openCount={openCount} onOpen={onOpen} />;
           })}
         </div>
       </div>
@@ -273,24 +244,100 @@ function WeekCalendar({ data, now, onOpen }: { data: WeekData; now: number; onOp
   );
 }
 
-/** One block in the week: the pet's name and the start time. The rest shows on hover. */
+/** A lane narrower than this is too thin to read, so same-time visits stack instead of sitting side by side. */
+const MIN_LANE_PX = 118;
+
+/** One open day in the week grid. Measures its own width to decide between side-by-side lanes and stacks. */
+function DayColumn({ day: d, live, today, now, opens, closes, hours, flipCard, openCount, onOpen }: { day: Day; live: Visit[]; today: ISODate; now: number; opens: number; closes: number; hours: number[]; flipCard: boolean; openCount: number; onOpen: (id: string) => void }) {
+  const [ref, size] = useSize<HTMLDivElement>();
+  const span = closes - opens;
+  const y = (m: number) => `${((m - opens) / span) * 100}%`;
+
+  // Side by side when every lane would still be readable; otherwise same-start visits stack with a +N.
+  const single = live.filter((v) => v.status !== 'cancelled').sort((a, b) => a.start - b.start || b.end - a.end).map((v) => ({ key: v.id, start: v.start, end: v.end, items: [v] }) as Group);
+  const singleLanes = lanesFor(single);
+  const widest = Math.max(1, ...[...singleLanes.values()].map((l) => l.lanes));
+  const sideBySide = size.w === 0 || size.w / widest >= MIN_LANE_PX;
+  const groups = sideBySide ? single : groupsFor(live);
+  const lanes = sideBySide ? singleLanes : lanesFor(groups);
+
+  return (
+    <div ref={ref} className={cn('relative border-l', d.date === today && 'bg-band')} style={{ minHeight: (span / 60) * MIN_HOUR_PX }}>
+      {d.opens > opens && <div className="hatched absolute inset-x-0 top-0" style={{ height: y(d.opens) }} />}
+      {d.closes < closes && <div className="hatched absolute inset-x-0 bottom-0" style={{ top: y(d.closes) }} />}
+      {hours.map((h) => (
+        <div key={h} className="absolute inset-x-0 border-t" style={{ top: y(h) }} />
+      ))}
+      {hours.map((h) => (
+        <div key={`${h}-half`} className="absolute inset-x-0 border-t border-dashed border-border/70" style={{ top: y(h + 30) }} />
+      ))}
+      {live.length === 0 && <span className="absolute inset-x-0 top-[58%] text-center text-[11px] font-bold text-input">Nothing booked</span>}
+      {d.date === today && now >= opens && now <= closes && (
+        <div className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-primary" style={{ top: y(now) }}>
+          <span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-primary" />
+        </div>
+      )}
+      {groups.map((g) => {
+        const { lane, lanes: count } = lanes.get(g.key) ?? { lane: 0, lanes: 1 };
+        const front = g.items[0];
+        const geometry = {
+          top: `calc(${y(front.start)} + 1px)`,
+          height: `calc(${((front.end - front.start) / span) * 100}% - 3px)`,
+          left: `calc(${(lane / count) * 100}% + 4px)`,
+          width: `calc(${100 / count}% - 8px)`,
+        };
+        return <WeekBlock key={g.key} group={g} style={geometry} today={today} date={d.date} now={now} flipCard={flipCard || (count > 1 && lane === count - 1 && openCount <= 3)} onOpen={onOpen} />;
+      })}
+    </div>
+  );
+}
+
+/**
+ * One block in the week. It shows as much as fits: always the pet's name and
+ * the time, then the client, then service and price, then notes, as the block
+ * gets wider and taller. Anything it cannot fit is in the hover card.
+ */
 function WeekBlock({ group, style, today, date, now, flipCard, onOpen }: { group: Group; style: React.CSSProperties; today: ISODate; date: ISODate; now: number; flipCard: boolean; onOpen: (id: string) => void }) {
   const [hover, setHover] = useState(false);
+  const [ref, size] = useSize<HTMLButtonElement>();
   const v = group.items[0];
   const extra = group.items.length - 1;
-  const short = v.end - v.start <= 30;
+  const wide = size.w >= 150;
+  const oneLine = size.h < 34;
+  const showClient = size.h >= 52;
+  const showService = size.h >= 74 && size.w >= 120;
+  const showNotes = size.h >= 112 && size.w >= 120 && !!(v.notes || v.pet.notes);
+  const live = date === today && (v.status === 'arrived' || v.status === 'confirmed');
+  const timing = v.status === 'arrived' && live && now < v.end ? relativeMinutes(now, v.end, 'left') : v.status === 'confirmed' && live && now < v.start ? relativeMinutes(now, v.start) : null;
+  const sub = v.status === 'arrived' ? 'text-primary-foreground/85' : v.status === 'done' ? 'text-muted-foreground/90' : 'text-muted-foreground';
+
   return (
     <div className="absolute" style={style} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onFocus={() => setHover(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHover(false)}>
-      {extra > 0 && <div className={cn('absolute inset-0 translate-x-[5px] translate-y-[5px] rounded-lg border-l-[3px] opacity-55', STATUS[group.items[1].status].block)} aria-hidden />}
       <button
+        ref={ref}
         type="button"
         onClick={() => onOpen(v.id)}
-        className={cn('relative flex size-full flex-col items-stretch overflow-hidden rounded-lg border-l-[3px] px-2 py-1 text-left text-[11px] leading-[1.2] shadow-[0_1px_2px_rgb(58_22_48/0.08)] transition-shadow hover:shadow-md', STATUS[v.status].block)}
+        className={cn('relative flex size-full flex-col items-stretch gap-px overflow-hidden rounded-md border border-l-[3px] text-left leading-[1.25] transition-[filter] hover:brightness-[0.97]', oneLine ? 'flex-row items-center gap-1.5 px-1.5' : 'px-2 py-1', STATUS[v.status].block)}
         aria-label={`${v.petNames}, ${formatMinutes(v.start)}, ${v.client.name}`}
       >
-        <span className={cn('font-bold', short ? 'truncate text-[11px]' : 'line-clamp-2 text-[12px]', extra > 0 && 'pr-12')}>{v.petNames}</span>
-        {!short && <span className={cn('truncate font-semibold', v.status === 'arrived' ? 'text-primary-foreground/85' : 'text-muted-foreground')}>{formatMinutes(v.start)}</span>}
-        {extra > 0 && <span className="absolute right-1 top-1 rounded-full border border-input bg-card px-1.5 text-[10px] font-extrabold text-foreground">+{extra} {group.items[1].petNames.split(/,| and /)[0]}</span>}
+        <span className={cn('font-display font-bold', oneLine ? 'truncate text-[11px]' : wide ? 'truncate text-[13px]' : 'line-clamp-2 text-[12px]', extra > 0 && wide && !oneLine && 'pr-16')}>{v.petNames}</span>
+        <span className={cn('flex items-center gap-1.5 text-[11px] font-semibold', sub)}>
+          <span className="truncate">
+            {oneLine ? formatMinutes(v.start) : wide ? `${formatMinutes(v.start)} to ${formatMinutes(v.end)}` : formatMinutes(v.start)}
+            {timing && !oneLine ? ` · ${timing}` : ''}
+          </span>
+          {extra > 0 && !wide && !oneLine && <span className="shrink-0 rounded-full border border-input bg-card px-1.5 text-[10px] font-extrabold text-foreground">+{extra}</span>}
+        </span>
+        {showClient && <span className={cn('truncate text-[11px]', sub)}>{v.client.name}</span>}
+        {showService && (
+          <span className={cn('mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]', sub)}>
+            <span className="truncate">{v.pets.length > 1 ? v.summary : `${v.service} · ${sizeLabel(v.size)}`}</span>
+            <span className="font-bold tabular-nums">{money(v.price)}</span>
+            {v.status === 'done' && <PaidPill paid={v.paid} price={v.price} done className="px-1.5 py-0 text-[10px]" />}
+          </span>
+        )}
+        {showNotes && <span className={cn('mt-0.5 line-clamp-2 text-[11px] italic', sub)}>{v.notes ?? v.pet.notes}</span>}
+        {extra > 0 && (oneLine || wide) && <span className={cn('rounded-full border border-input bg-card px-1.5 text-[10px] font-extrabold text-foreground', oneLine ? 'ml-auto shrink-0' : 'absolute right-1 top-1')}>+{extra} {group.items[1].petNames.split(/,| and /)[0]}</span>}
       </button>
       {hover && <HoverCard group={group} today={today} date={date} now={now} flip={flipCard} onOpen={onOpen} />}
     </div>
